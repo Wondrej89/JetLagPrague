@@ -1,6 +1,6 @@
 import { booleanPointInPolygon, pointToPolygonDistance } from '@turf/turf';
 import { deckRules, type Fix } from '../../../packages/game-core/src/index';
-import { PUBLIC_GAME_SIZE } from '../../../packages/game-core/src/room-protocol';
+import { FOUNDER_GPS_LIMITS, PUBLIC_GAME_SIZE } from '../../../packages/game-core/src/room-protocol';
 import { gamePublicationErrors, loadGameDataRelease, type GameDataRelease } from '../../../packages/geo-core/src/game-release';
 import { createGeoResolver } from '../../../packages/geo-resolver/src/index';
 import { requireRequest, RequestError } from './http';
@@ -43,12 +43,13 @@ export class RoomCatalog {
   }
 
   private async load(id?: string) {
+    const env = this.env;
+    requireRequest(configured(env), 503, 'Herní server čeká na konfiguraci katalogu.');
     try {
-      requireRequest(configured(this.env), 503, 'Herní server čeká na konfiguraci katalogu.');
-      const { release } = await loadGameDataRelease(this.env.RELEASE_BASE_URL, async (url, init) => {
+      const { release } = await loadGameDataRelease(env.RELEASE_BASE_URL, async (url, init) => {
         const request = new Request(url, { ...init, redirect: 'manual', credentials: 'omit' });
-        return this.env.RELEASES ? this.env.RELEASES.fetch(request) : fetch(request);
-      }, id);
+        return env.RELEASES ? env.RELEASES.fetch(request) : fetch(request);
+      }, id, true);
       return { release, resolver: createGeoResolver(release) };
     } catch {
       throw new RequestError(503, 'Publikované herní podklady se nepodařilo ověřit.');
@@ -57,8 +58,8 @@ export class RoomCatalog {
 }
 
 export function validateFounderMeasurement(fix: Fix, now: number) {
-  requireRequest(fix.at <= now + 5000 && fix.at >= now - 30_000, 422, 'GPS je zastaralá nebo má neplatný čas. Změřte polohu znovu.');
-  requireRequest(fix.accuracy <= 100, 422, 'GPS je nepřesná. Potřebujeme přesnost nejvýše 100 m.');
+  requireRequest(fix.at <= now + 5000 && fix.at >= now - FOUNDER_GPS_LIMITS.gpsMaxAgeMs, 422, 'GPS je zastaralá nebo má neplatný čas. Změřte polohu znovu.');
+  requireRequest(fix.accuracy <= FOUNDER_GPS_LIMITS.gpsMaxAccuracyM, 422, 'GPS je nepřesná. Potřebujeme přesnost nejvýše 100 m.');
 }
 
 export function validateFounderLocation(release: GameDataRelease, fix: Fix) {
@@ -71,7 +72,7 @@ export function validateFounderLocation(release: GameDataRelease, fix: Fix) {
 
 export function liveRules(release: GameDataRelease, env: MultiplayerEnvironment) {
   const reference = gamePublicationErrors(release).length > 0;
-  requireRequest(!reference || testConfiguration(env), 409, 'Nové místnosti vyžadují schválené herní podklady s aktuálními daty PID.');
+  requireRequest(!reference || testConfiguration(env), 409, 'Nové místnosti vyžadují schválené herní podklady s aktuálními daty PID. Zkuste to po zveřejnění denní aktualizace.');
   const rules = deckRules(PUBLIC_GAME_SIZE);
   rules.testOnly = false;
   rules.label = 'Dvě kola · 100 karet · Medium';

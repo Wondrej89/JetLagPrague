@@ -207,8 +207,12 @@ async function limitedText(response: Response, maximum: number): Promise<string>
   const bytes = new Uint8Array(size); let offset = 0; for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 }
-export async function loadGameDataRelease(base: string, fetcher: typeof fetch = fetch, pinnedId?: string): Promise<{ release: GameDataRelease; index: GameReleaseIndex }> {
-  const response = await fetcher(new URL('current.json', base), { cache: 'no-store', signal: AbortSignal.timeout(30000) });
+export async function loadGameDataRelease(base: string, fetcher: typeof fetch = fetch, pinnedId?: string,
+  refreshIndex = false): Promise<{ release: GameDataRelease; index: GameReleaseIndex }> {
+  const indexUrl = new URL('current.json', base);
+  // The mutable pointer can be cached at CDN edges even with a no-store request.
+  if (refreshIndex) indexUrl.searchParams.set('refresh', String(Math.floor(Date.now() / 15_000)));
+  const response = await fetcher(indexUrl, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
   if (!response.ok) throw new Error('Herní podklady zatím nejsou dostupné.');
   const index = readGameReleaseIndex(JSON.parse(await limitedText(response, 1024 * 1024)));
   const entry = pinnedId ? index.versions.find(version => version.releaseId === pinnedId) : index.current;

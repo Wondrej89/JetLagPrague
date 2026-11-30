@@ -1,8 +1,25 @@
-import { completeMatchingReference,transition, viewForRole, roleForTeam, type TeamId, type Command, type Fix, type GameEnvironment, type GameState, type Role, type RoleView } from '../../game-core/src/index';
+import { completeMatchingReference,transition, viewForRole, roleForTeam, GAME_GPS_LIMITS, type TeamId, type Command, type Fix, type GameEnvironment, type GameState, type Role, type RoleView } from '../../game-core/src/index';
 import type {StreetNameProvider} from '../../geo-resolver/src/streets';
+import { blockedLocationHelp, locationLabel, monitorBrowserLocation } from './browser-location';
+export { monitorBrowserLocation, blockedLocationHelp, locationLabel, type LocationStatus } from './browser-location';
 export interface GameTransport { getView():RoleView; subscribe(listener:()=>void):()=>void; send(command:Command):Promise<void> }
 export interface LocationProvider { start(onFix:(fix:Fix|null)=>void,onError:(message:string)=>void):()=>void }
-export function browserLocationProvider():LocationProvider{return {start(onFix,onError){if(!navigator.geolocation){onError('Zařízení neposkytuje GPS.');return ()=>{};}const id=navigator.geolocation.watchPosition(p=>onFix({point:[p.coords.longitude,p.coords.latitude],accuracy:p.coords.accuracy,at:p.timestamp,speed:p.coords.speed}),error=>{onFix(null);onError(error.message);},{enableHighAccuracy:true,maximumAge:0,timeout:15000});return ()=>navigator.geolocation.clearWatch(id);}};}
+export function browserLocationProvider(): LocationProvider {
+  return { start(onFix, onError) {
+    const location = monitorBrowserLocation(GAME_GPS_LIMITS, {
+      onFix,
+      onRevoked: () => onFix(null),
+      onStatus(status) {
+        if (status.state === 'denied') onError(blockedLocationHelp);
+        else if (status.state === 'active') onError('');
+        else if (['unavailable', 'timeout', 'stale'].includes(status.state)) onError(locationLabel(status));
+      },
+    });
+    location.setTracking(true);
+    void location.measure();
+    return location.dispose;
+  } };
+}
 /** In-memory transport ONLY for the local administrative simulator. A production
  * transport must receive these already-filtered views from an authorized server. */
 export class LocalGameSession {
