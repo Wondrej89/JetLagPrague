@@ -1,5 +1,5 @@
-import type { Command, RoleView } from '../../../packages/game-core/src/types';
-import type { RoomCredentials, RoomSession, RoomSnapshot } from '../../../packages/game-core/src/room-protocol';
+import type { Command, Fix, RoleView } from '../../../packages/game-core/src/types';
+import { PUBLIC_GAME_SIZE, ROOM_CANCELLED_CODE, type PidRefreshStatus, type RoomCredentials, type RoomSession, type RoomSnapshot } from '../../../packages/game-core/src/room-protocol';
 import type { GameTransport } from '../../../packages/game-ui/src/runtime';
 import type { PhotoRepository } from '../../../packages/game-ui/src/Phone';
 
@@ -8,11 +8,18 @@ const sessionKey = 'jetlag-prague:multiplayer:v1';
 const secret = /^[\w-]{43}$/;
 const uuid = /^[0-9a-f-]{36}$/i;
 
-export function readSession(): RoomSession | null {
+export function readSession(): RoomSession | 'invalid' | null {
+  let saved: string | null;
+  try { saved = localStorage.getItem(sessionKey); }
+  catch { return null; }
+  if (saved === null) return null;
   try {
-    const value = JSON.parse(localStorage.getItem(sessionKey) ?? 'null') as RoomSession | null;
-    return value && /^[A-Z]{4}$/.test(value.code) && uuid.test(value.roomId) && secret.test(value.token) ? value : null;
-  } catch { return null; }
+    const value = JSON.parse(saved) as Partial<RoomSession> | null;
+    if (typeof value?.code === 'string' && /^[A-Z]{4}$/.test(value.code) &&
+        typeof value.roomId === 'string' && uuid.test(value.roomId) &&
+        typeof value.token === 'string' && secret.test(value.token)) return { code: value.code, roomId: value.roomId, token: value.token };
+  } catch { return 'invalid'; }
+  return 'invalid';
 }
 export function remember(session: RoomSession | null) {
   if (!session) localStorage.removeItem(sessionKey);
@@ -40,12 +47,50 @@ export async function getStatus() {
 }
 
 export async function enterRoom(path: string, input?: unknown) {
-  return await (await request(path, {
+  const response = await request(path, {
     method: 'POST', ...(input === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }),
-  })).json() as RoomCredentials;
+  });
+  if (response.status !== 200 && response.status !== 201) {
+    throw new RoomError(response.status, 'Herní server nevrátil týmovou relaci. Zkuste to znovu.');
+  }
+  return await response.json() as RoomCredentials;
 }
 
-export type LinkState = 'connecting' | 'online' | 'offline' | 'replaced' | 'expired';
+export async function createRoom(fix: Fix, signal: AbortSignal): Promise<RoomCredentials | PidRefreshStatus> {
+  const response = await request('/rooms', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fix, size: PUBLIC_GAME_SIZE }), signal,
+  });
+  if (response.status === 202) return await response.json() as PidRefreshStatus;
+  if (response.status === 201) return await response.json() as RoomCredentials;
+  throw new RoomError(response.status, 'Herní server nevrátil týmovou relaci. Zkuste to znovu.');
+}
+
+export async function waitForPidRefresh(first: PidRefreshStatus, signal: AbortSignal) {
+  let status = first;
+  const deadline = performance.now() + 46 * 60_000;
+  while (status.state === 'preparing' && performance.now() < deadline) {
+    await new Promise<void>((resolve, reject) => {
+      signal.throwIfAborted();
+      const timer = window.setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, 15_000);
+      function stop() { clearTimeout(timer); reject(signal.reason); }
+      signal.addEventListener('abort', stop, { once: true });
+    });
+    try {
+      status = await (await request('/rooms/pid-refresh', { signal })).json() as PidRefreshStatus;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof RoomError && error.status < 500 && error.status !== 429) throw error;
+      continue;
+    }
+    if (status.day !== first.day) {
+      throw new Error('Začal nový pražský den. Zkus založit místnost znovu.');
+    }
+  }
+  if (status.state !== 'ready') throw new Error('Aktuální data PID se nepodařilo zveřejnit. Zkus založení místnosti znovu později.');
+}
+
+export type LinkState = 'connecting' | 'online' | 'offline' | 'replaced' | 'expired' | 'cancelled';
 
 export class RoomTransport implements GameTransport {
   private socket?: WebSocket;
@@ -57,6 +102,7 @@ export class RoomTransport implements GameTransport {
   private heartbeat?: number;
   private retry?: number;
   private retries = 0;
+  private generation = 0;
   private listeners = new Set<() => void>();
   private readonly path: string;
 
@@ -72,7 +118,10 @@ export class RoomTransport implements GameTransport {
 
   start() {
     this.heartbeat = window.setInterval(() => this.refreshView(), 1000);
-    void this.connect();
+    window.addEventListener('offline', this.networkOffline);
+    window.addEventListener('online', this.networkOnline);
+    if (navigator.onLine) void this.connect();
+    else this.onLink('offline');
   }
 
   dispose() {
@@ -81,6 +130,28 @@ export class RoomTransport implements GameTransport {
     clearTimeout(this.retry);
     clearInterval(this.heartbeat);
     this.listeners.clear();
+    window.removeEventListener('offline', this.networkOffline);
+    window.removeEventListener('online', this.networkOnline);
+  }
+
+  private networkOffline = () => {
+    this.generation++;
+    const socket = this.socket;
+    this.socket = undefined;
+    this.connection = undefined;
+    socket?.close();
+    clearTimeout(this.retry);
+    this.onLink('offline');
+  };
+
+  private networkOnline = () => {
+    clearTimeout(this.retry);
+    if (!this.socket) void this.connect();
+  };
+
+  private end(link: 'expired' | 'cancelled' | 'replaced') {
+    this.dispose();
+    this.onLink(link);
   }
 
   private refreshView() {
@@ -119,17 +190,21 @@ export class RoomTransport implements GameTransport {
   private reconnect() {
     if (this.disposed) return;
     this.onLink('offline');
+    if (!navigator.onLine) return;
     this.retry = window.setTimeout(() => void this.connect(), Math.min(10_000, 500 * 2 ** Math.min(this.retries++,5)));
   }
 
   private async connect() {
-    if (this.disposed) return;
+    if (this.disposed || !navigator.onLine) return;
+    const generation = ++this.generation;
+    const superseded = () => this.disposed || this.generation !== generation;
     this.onLink('connecting');
     try {
-      this.apply(await (await this.get('')).json() as RoomSnapshot);
-      if (this.disposed) return;
+      const snapshot = await (await this.get('')).json() as RoomSnapshot;
+      if (superseded()) return;
+      this.apply(snapshot);
       const { ticket } = await (await this.post('/ticket')).json() as { ticket: string };
-      if (this.disposed) return;
+      if (superseded()) return;
       const url = new URL(apiBase + this.path + '/socket');
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
       const socket = new WebSocket(url, ['jetlag-v1',ticket]);
@@ -147,14 +222,16 @@ export class RoomTransport implements GameTransport {
       };
       socket.onclose = event => {
         if (this.disposed || this.socket !== socket) return;
+        this.socket = undefined;
         this.connection = undefined;
-        if ([4001,4004].includes(event.code)) this.onLink('expired');
-        else if (event.code === 4002) this.onLink('replaced');
+        if (event.code === ROOM_CANCELLED_CODE) this.end('cancelled');
+        else if ([4001,4004].includes(event.code)) this.end('expired');
+        else if (event.code === 4002) this.end('replaced');
         else this.reconnect();
       };
     } catch (error) {
-      if (this.disposed) return;
-      if (error instanceof RoomError && [401,404].includes(error.status)) this.onLink('expired');
+      if (superseded()) return;
+      if (error instanceof RoomError && [401,404].includes(error.status)) this.end('expired');
       else this.reconnect();
     }
   }

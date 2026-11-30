@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { RoomCredentials, RoomSnapshot } from '../../../packages/game-core/src/room-protocol';
 import { canonicalJson } from '../../../packages/geo-core/src/administrative';
 import {
@@ -58,10 +58,51 @@ it('publishes checked PID changes through the assembled Pages artifact and keeps
       pidSnapshot: { ...snapshotReference(oldPid), quality: 'verified',
         stops: compileReleaseStops(buildGameStops(oldPid, undefined, yesterday), geography.data.gameArea.geometry, true) },
       sourceVersions: [...geography.data.sourceVersions.filter(source => !source.key.startsWith('pid:')), ...releasePidSources(oldPid)],
-    }, { kind: 'reference', publishedAt: previousDate.toISOString(), schemaVersion: geography.schemaVersion });
+    }, { kind: 'approved', publishedAt: previousDate.toISOString(), schemaVersion: geography.schemaVersion });
     const oldEntry = await releaseEntry(old);
     await writeFile(join(dirs.releases, oldEntry.file), canonicalJson(old));
     await writeFile(join(dirs.releases, 'current.json'), JSON.stringify({ ...sourceIndex, current: oldEntry, versions: [oldEntry] }));
+    expect(gamePublicationErrors(old, yesterday)).toEqual([]);
+    const requestRoom = (point = [14.414069175, 50.08076645], from = origin) => worker!.dispatchFetch('http://localhost/rooms', {
+      method: 'POST', headers: { Origin: from, 'Content-Type': 'application/json', Connection: 'close' },
+      body: JSON.stringify({ size: 'medium', fix: { point, at: Date.now(), accuracy: 5 } }),
+    });
+    worker = localWorker({ releaseDirectory: dirs.releases, origin, reference: false });
+    const stale = await requestRoom();
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ error: expect.stringContaining('po zveřejnění denní aktualizace') });
+    const refreshEndpoint = await worker.dispatchFetch('http://localhost/pid/status', { headers: { Origin: origin, Connection: 'close' } });
+    expect(refreshEndpoint.status).toBe(404);
+    await worker.dispose();
+    worker = undefined;
+
+    const publicReleases = join(root, 'public-releases');
+    await stageGameReleases(dirs.releases, publicReleases);
+    let dispatches = 0;
+    const status = async () => await (await worker!.dispatchFetch('http://localhost/rooms/pid-refresh', {
+      headers: { Origin: origin, Connection: 'close' },
+    })).json();
+    worker = localWorker({ persist, releaseDirectory: publicReleases, origin, reference: false, pidActions: async request => {
+      expect(request.headers.get('Authorization')).toBe('Bearer test-actions-token');
+      if (request.method === 'POST') {
+        dispatches++;
+        expect(new URL(request.url).pathname).toBe('/repos/Wondrej89/JetLagPrague/actions/workflows/pid-data.yml/dispatches');
+        expect(await request.json()).toEqual({ ref: 'main', inputs: { service_date: today, refresh_request_id: expect.any(String) } });
+        return new Response(null, { status: 204 });
+      }
+      return Response.json({ workflow_runs: [] });
+    } });
+    expect(await status()).toEqual({ day: today, state: 'failed' });
+    expect((await requestRoom(undefined, 'https://other.test')).status).toBe(403);
+    expect((await requestRoom([16, 49])).status).toBe(422);
+    expect(dispatches).toBe(0);
+    const starts = await Promise.all([requestRoom(), requestRoom()]);
+    for (const start of starts) {
+      expect(start.status).toBe(202);
+      expect(await start.json()).toEqual({ day: today, state: 'preparing' });
+    }
+    expect(dispatches).toBe(1);
+
     await writePublication(oldPid, dirs.pid);
     await writePublication(firstPid, dirs.pid);
     await expect(checkGameReleasePid(dirs).then(release => release.releaseId)).rejects.toThrow(`pid-data má ${today}`);
@@ -83,12 +124,15 @@ it('publishes checked PID changes through the assembled Pages artifact and keeps
       return siteRelease;
     };
     let releaseDirectory = await assemble();
+    expect(await status()).toEqual({ day: today, state: 'preparing' });
+    await stageGameReleases(releaseDirectory, publicReleases);
+    await vi.waitFor(async () => {
+      expect(await status()).toEqual({ day: today, state: 'ready' });
+    }, { timeout: 25_000, interval: 700 });
+    await worker.dispose();
     worker = localWorker({ persist, releaseDirectory, origin, reference: false });
     const create = async () => {
-      const response = await worker!.dispatchFetch('http://localhost/rooms', {
-        method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', Connection: 'close' },
-        body: JSON.stringify({ size: 'medium', fix: { point: [14.414069175, 50.08076645], at: Date.now(), accuracy: 5 } }),
-      });
+      const response = await requestRoom();
       expect(response.status).toBe(201);
       return await response.json() as RoomCredentials;
     };

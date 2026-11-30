@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { localWorker, TEST_ORIGIN } from '../../../scripts/multiplayer-test-server';
-import type { RoomCredentials, RoomSession, RoomSnapshot } from '../../../packages/game-core/src/room-protocol';
+import { ROOM_CANCELLED_CODE, type RoomCredentials, type RoomSession, type RoomSnapshot } from '../../../packages/game-core/src/room-protocol';
 import type { Namespace } from './platform';
 import type { Command, Fix } from '../../../packages/game-core/src/types';
 
@@ -23,7 +23,7 @@ function http(url: string, options: { body?: unknown; post?: boolean; session?: 
     headers, ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
   });
 }
-async function accepted<T>(response: Awaited<ReturnType<typeof http>>) {
+async function accepted<T>(response: Pick<Response, 'ok' | 'json'>) {
   const body = await response.json();
   expect(response.ok, JSON.stringify(body)).toBe(true);
   return body as T;
@@ -99,6 +99,32 @@ describe.sequential('authoritative rooms on SQLite Durable Objects', () => {
     expect((await http(path(owner),{session:owner})).status).toBe(404);
   });
 
+  it.each([
+    ['PLAN', 'awaiting_map_consent'],
+    ['NEXT', 'awaiting_ready'],
+  ] as const)('cancels %s during %s and closes both team sessions', async (code, phase) => {
+    const ns = await mf.getDurableObjectNamespace('ROOMS') as unknown as Namespace;
+    const founder = await accepted<RoomCredentials>(await ns.get(ns.idFromName(code)).fetch(new Request(`http://internal/init/${code}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fix: fix() }),
+    })));
+    const teammate = await accepted<RoomCredentials>(await http(`/rooms/${code}/join`, { post:true }));
+    const a = await connect(founder), b = await connect(teammate);
+    const gameId = (await snapshot(founder)).view.gameId;
+    if (phase === 'awaiting_ready') {
+      await accepted(await send(founder,a.connection,gameId,{ type:'map_consent', enabled:true }));
+      await accepted(await send(teammate,b.connection,gameId,{ type:'map_consent', enabled:true }));
+    }
+    expect(await snapshot(founder)).toMatchObject({ canCancel:true, status:'playing', clockRunning:false, view:{ phase } });
+    expect(await snapshot(teammate)).toMatchObject({ canCancel:false });
+    expect((await http(path(teammate)+'/cancel',{ post:true, session:teammate, connection:b.connection })).status).toBe(403);
+    const closed = [a,b].map(team => new Promise<number>(resolve =>
+      team.socket.addEventListener('close', event => resolve((event as CloseEvent).code), { once:true })));
+    expect((await http(path(founder)+'/cancel',{ post:true, session:founder, connection:a.connection })).ok).toBe(true);
+    expect(await Promise.all(closed)).toEqual([ROOM_CANCELLED_CODE, ROOM_CANCELLED_CODE]);
+    expect((await http(path(founder),{session:founder})).status).toBe(404);
+    expect((await http(path(teammate),{session:teammate})).status).toBe(404);
+  });
+
   it('isolates, deduplicates and recovers two games and survives a workerd restart', async () => {
     const [a, other] = await Promise.all([create(),create()]);
     expect(a.code).toMatch(/^[A-Z]{4}$/);
@@ -133,12 +159,20 @@ describe.sequential('authoritative rooms on SQLite Durable Objects', () => {
     expect((await send(a,ac.connection,gameId,{type:'location',role:'hider',fix:fix()})).status).toBe(422);
     await accepted(await send(a,ac.connection,gameId,{type:'map_consent',enabled:true}));
     await accepted(await send(b,bc.connection,gameId,{type:'map_consent',enabled:true}));
+    expect((await send(a,ac.connection,gameId,{type:'ready'})).status).toBe(422);
+    await accepted(await send(a,ac.connection,gameId,{type:'location',role:'hunter',fix:fix({at:Date.now()-121_000})}));
+    expect((await send(a,ac.connection,gameId,{type:'ready'})).status).toBe(422);
+    await accepted(await send(a,ac.connection,gameId,{type:'location',role:'hunter',fix:fix({accuracy:51})}));
+    expect((await send(a,ac.connection,gameId,{type:'ready'})).status).toBe(422);
+    await accepted(await send(a,ac.connection,gameId,{type:'location',role:'hunter',fix:fix({point:[14.4144,50.0807]})}));
     await accepted(await send(a,ac.connection,gameId,{type:'ready'}));
     expect((await snapshot(a)).view.phase).toBe('awaiting_ready');
     await accepted(await send(b,bc.connection,gameId,{type:'location',role:'hider',fix:fix()}));
     await accepted(await send(b,bc.connection,gameId,{type:'ready'}));
     const hider = await snapshot(b);
     expect(hider.view.phase).toBe('hiding');
+    expect((await snapshot(a)).canCancel).toBe(false);
+    expect((await http(path(a)+'/cancel',{ post:true, session:a, connection:ac.connection })).status).toBe(409);
     const stop = hider.view.stops!.find(stop=>stop.name==='Národní divadlo')!;
     const deadline= new Promise<RoomSnapshot>(resolve=>{
       bc.socket.addEventListener('message',event=>{
@@ -166,6 +200,7 @@ describe.sequential('authoritative rooms on SQLite Durable Objects', () => {
     await accepted(await send(otherHider,ohc.connection,otherGameId,{type:'location',role:'hider',fix:fix({point:otherPoint})}));
     await accepted(await send(other,oc.connection,otherGameId,{type:'map_consent',enabled:false}));
     await accepted(await send(otherHider,ohc.connection,otherGameId,{type:'map_consent',enabled:false}));
+    await accepted(await send(other,oc.connection,otherGameId,{type:'location',role:'hunter',fix:fix()}));
     await accepted(await send(other,oc.connection,otherGameId,{type:'ready'}));
     await accepted(await send(otherHider,ohc.connection,otherGameId,{type:'ready'}));
     const otherView = await snapshot(otherHider);

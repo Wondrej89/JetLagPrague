@@ -1,14 +1,16 @@
 import {
-  awaitingStart, completeMatchingReference, createServerLobbyGame, roleForTeam, transition, viewForRole,
+  awaitingStart, completeMatchingReference, createServerLobbyGame, roleForTeam, transition, validFix, viewForRole,
   type GameEnvironment, type GameState,
 } from '../../../packages/game-core/src/index';
 import type { TeamId } from '../../../packages/game-core/src/match-types';
-import type { RoomCredentials, RoomSnapshot } from '../../../packages/game-core/src/room-protocol';
+import { ROOM_CANCELLED_CODE, type RoomCredentials, type RoomSnapshot } from '../../../packages/game-core/src/room-protocol';
+import { gamePublicationErrors } from '../../../packages/geo-core/src/game-release';
 import { sha256 } from '../../../packages/geo-core/src/pid-snapshot';
-import { liveRules, RoomCatalog, validateFounderMeasurement, validateFounderLocation } from './catalog';
+import { liveRules, RoomCatalog, testConfiguration, validateFounderMeasurement, validateFounderLocation } from './catalog';
 import { advanceDeadlines, clockRunning, nextDeadline } from './clock';
 import { bearerHash, bytes, errorResponse, json, randomSecret, readJson, requireRequest, RequestError, secretPattern } from './http';
 import { founderSchema, mediaReferences, parse, parseCommand, recoverySchema } from './input';
+import { hasPidRefresh, pidRefreshRequest } from './pid-refresh';
 import { openPair, type DurableState, type MultiplayerEnvironment } from './platform';
 import { allowed, clearRoom, getPayload, getRoom, putPayload, putRoom, setupStore, type Room, type Seat } from './store';
 
@@ -31,6 +33,10 @@ async function issue(room: Pick<Room,'id'|'code'>): Promise<Issue> {
 function status(room: Room): RoomSnapshot['status'] {
   if (!room.seats['team-b']) return 'waiting';
   return room.game.phase === 'finished' && room.game.match?.round === 2 ? 'finished' : 'playing';
+}
+
+function canCancel(room: Room, team: TeamId) {
+  return team === 'team-a' && awaitingStart(room.game) && room.game.match?.round === 1;
 }
 
 function applyManualStreetPreparation(game: GameState) {
@@ -84,6 +90,9 @@ export class GameRoom {
       validateFounderMeasurement(fix, now);
       const { release } = await this.catalog.current();
       validateFounderLocation(release, fix);
+      if (hasPidRefresh(this.env) && !testConfiguration(this.env) && gamePublicationErrors(release).length) {
+        return pidRefreshRequest(this.env, 'POST');
+      }
       const { rules, reference } = liveRules(release, this.env);
       const id = crypto.randomUUID();
       const auth = await issue({ id, code });
@@ -124,9 +133,10 @@ export class GameRoom {
     requireRequest(team, 401, 'Tato týmová relace už není platná.');
     if (action === 'ticket') return this.ticket(room, team, now);
     if (action === 'cancel') {
-      requireRequest(team === 'team-a' && status(room) === 'waiting', 409, 'Zrušit lze pouze vlastní čekající místnost.');
+      requireRequest(team === 'team-a', 403, 'Místnost může zrušit pouze zakládající tým.');
+      requireRequest(canCancel(room, team), 409, 'Místnost lze zrušit jen před zahájením partie.');
       this.assertController(room, team, request);
-      await this.remove(room);
+      await this.remove(room, true);
       return json({ cancelled: true });
     }
     if (action === 'media') return this.media(room, team, resource, request);
@@ -162,12 +172,12 @@ export class GameRoom {
     }
   }
 
-  private async remove(room: Room) {
+  private async remove(room: Room, cancelled = false) {
     this.state.storage.transactionSync(() => clearRoom(this.sql));
     await this.state.storage.deleteAlarm();
     for (const socket of this.state.getWebSockets()) {
-      if ((socket.deserializeAttachment() as SocketIdentity | undefined)?.roomId === room.id)
-        socket.close(4004, 'Místnost byla uzavřena.');
+      if (socket.readyState === 1 && (socket.deserializeAttachment() as SocketIdentity | undefined)?.roomId === room.id)
+        socket.close(cancelled ? ROOM_CANCELLED_CODE : 4004, cancelled ? 'Zakladatel zrušil místnost.' : 'Místnost byla uzavřena.');
     }
   }
 
@@ -188,7 +198,8 @@ export class GameRoom {
     const connectedTeams = TEAMS.filter(member => this.state.getWebSockets().some(socket =>
       socket.readyState === 1 && this.currentSocket(room, socket.deserializeAttachment() as SocketIdentity, member)));
     return { roomId: room.id, code: room.code, status: status(room), team, connectedTeams, revision: room.revision, serverNow,
-      reference: room.reference, view, previousRound, clockRunning: clockRunning(game) && game.cardState?.move?.stage !== 'moving' };
+      reference: room.reference, view, previousRound, canCancel: canCancel(room, team),
+      clockRunning: clockRunning(game) && game.cardState?.move?.stage !== 'moving' };
   }
 
   private currentSocket(room: Room, socket: SocketIdentity | undefined, team: TeamId) {
@@ -262,6 +273,7 @@ export class GameRoom {
     }
     requireRequest(gameId === room.game.id, 409, 'Tento příkaz patří jinému kolu nebo místnosti.');
     const now = Math.max(Date.now(), room.game.now);
+    const role = roleForTeam(room.game, team);
     requireRequest(allowed(this.sql, `command:${team}`, now, 80, 10_000), 429, 'Příliš mnoho akcí týmu.');
     for (const reference of mediaReferences(action)) {
       const [file] = this.sql.exec<{ owner: TeamId; mime: string }>('SELECT owner, mime FROM media WHERE id = ?', reference.id);
@@ -271,9 +283,14 @@ export class GameRoom {
       requireRequest(!action.fix || action.fix.at <= now + 5000, 422, 'GPS má neplatný čas.');
       if (action.fix && action.fix.at > now) action.fix.at = now;
     }
+    if (action.type === 'ready' && room.game.phase === 'awaiting_ready' && !room.game.lobby?.ready[role]) {
+      const fix = room.game.fixes[role];
+      requireRequest(validFix(fix, now, room.game.rules), 422, 'Před potvrzením připravenosti změřte aktuální a přesnou polohu.');
+      requireRequest(resolver.insideArea(fix.point), 422, 'Před zahájením se přesuňte dovnitř herního území Prahy.');
+    }
     let game: GameState;
     try {
-      game = transition(room.game, { id, at: now, actor: roleForTeam(room.game, team), command: action }, resolver);
+      game = transition(room.game, { id, at: now, actor: role, command: action }, resolver);
       if (action.type === 'prepare_matching') game = applyManualStreetPreparation(game);
     } catch (error) {
       const message = error instanceof Error && error.constructor === Error ? error.message : 'Údaje neodpovídají pravidlům hry.';

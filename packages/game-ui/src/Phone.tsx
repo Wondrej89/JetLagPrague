@@ -8,7 +8,7 @@ import {Indicators} from './Indicators';
 import {GameMap} from './GameMap';
 import type {GameDataRelease} from '../../geo-core/src/index';
 import {Rewards} from './Rewards';
-import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {activeCurse,QUESTION_GROUPS,questionRegistry,type Command,type QuestionType,type Role,type RoleView} from '../../game-core/src/index';
 import {distanceMeters} from '../../geo-core/src/index';
 import {CardsPanel,CursePanel} from './Cards';
@@ -19,11 +19,11 @@ export interface PhotoRepository {put(file:File):Promise<string>;putVideo?(file:
 export const formatGameTime=(ms:number)=>`${String(Math.floor(Math.max(0,ms)/3600000)).padStart(2,'0')}:${String(Math.floor(Math.max(0,ms)/60000)%60).padStart(2,'0')}:${String(Math.floor(Math.max(0,ms)/1000)%60).padStart(2,'0')}`;
 export const formatTime=(ms:number)=>`${String(Math.floor(Math.max(0,ms)/60000)).padStart(2,'0')}:${String(Math.floor(Math.max(0,ms)/1000)%60).padStart(2,'0')}`;
 function Photo({id,photos}:{id:string;photos:PhotoRepository}){const [url,setUrl]=useState('');useEffect(()=>{let cancelled=false,local='';photos.get(id).then(blob=>{if(blob&&!cancelled){local=URL.createObjectURL(blob);setUrl(local);}}).catch(()=>{});return()=>{cancelled=true;if(local)URL.revokeObjectURL(local);};},[id,photos]);return url?<img className="question-photo" src={url} alt="Fotografie od schovaného"/>:<p>Fotografie není v tomto místním úložišti dostupná.</p>;}
-export function GamePhone({transport,apiKey,photos,release}:{transport:GameTransport;release?:GameDataRelease;apiKey?:string;photos:PhotoRepository}){
+export function GamePhone({transport,apiKey,photos,release,onReady,headerStatus}:{transport:GameTransport;release?:GameDataRelease;apiKey?:string;photos:PhotoRepository;onReady?():Promise<void>;headerStatus?:ReactNode}){
  const view=useSyncExternalStore(transport.subscribe,transport.getView);
- return <PhoneScreen key={view.gameId+view.role} view={view} release={release} apiKey={apiKey} photos={photos} send={command=>transport.send(command)}/>;
+ return <PhoneScreen key={view.gameId+view.role} view={view} release={release} apiKey={apiKey} photos={photos} headerStatus={headerStatus} send={command=>command.type==='ready'&&onReady?onReady():transport.send(command)}/>;
 }
-export function PhoneScreen({view,apiKey,photos,send,release}:{view:RoleView;release?:GameDataRelease;apiKey?:string;photos:PhotoRepository;send(command:Command):Promise<void>}){
+export function PhoneScreen({view,apiKey,photos,send,release,headerStatus}:{view:RoleView;release?:GameDataRelease;apiKey?:string;photos:PhotoRepository;headerStatus?:ReactNode;send(command:Command):Promise<void>}){
  const [tab,setTab]=useState('map'),[group,setGroup]=useState<QuestionType|null>(null),[search,setSearch]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const scroll=useRef<HTMLElement>(null),[focusAction,setFocusAction]=useState<{id:string;kind:string;nonce:number}|null>(null);
  useEffect(()=>{if(!focusAction)return;const selector=focusAction.kind==='hangman'?'[data-curse-id]':focusAction.kind==='reward'||focusAction.kind==='drawing'?'[data-reward-id]':null;if(!selector)return;const frame=requestAnimationFrame(()=>{const target=[...(scroll.current?.querySelectorAll<HTMLElement>(selector)??[])].find(el=>(focusAction.kind==='hangman'?el.dataset.curseId:el.dataset.rewardId)===focusAction.id);target?.scrollIntoView({block:'start',behavior:'instant'});});return()=>cancelAnimationFrame(frame);},[focusAction,tab]);
@@ -58,7 +58,7 @@ export function PhoneScreen({view,apiKey,photos,send,release}:{view:RoleView;rel
  return <article className={`game-phone ${view.role}`} data-testid={`phone-${view.role}`} data-station-phase={setupPhase?view.phase:undefined}>
   {hunter&&moving&&acknowledgedMove!==moveKey&&<section className="move-screen" role="dialog" aria-modal="true" aria-label="Schovaný použil Move"><h2>SCHOVANÝ POUŽIL MOVE</h2><p>Původní stanoviště: <strong>{view.move!.origin.name}</strong></p><p>Hra je na 20 minut pozastavena. Musíte zůstat na místě a nesmíte pokládat otázky.</p><strong>{formatTime(view.move!.deadline-view.now)}</strong><div className="move-origin-map"><MapSurface markers={[{id:'move-origin',role:'station',point:view.move!.origin.point,label:`Odhalené původní stanoviště: ${view.move!.origin.name}`}]} center={view.move!.origin.point} apiKey={apiKey}/></div><button onClick={()=>setAcknowledgedMove(moveKey)}>Rozumím · zobrazit herní mapu</button></section>}
   <header className="phone-header" aria-label="Přehled hry">
-   <div className="phone-top"><span className="phone-team" title={view.match?.teams.find(t=>t.id===view.match?.ownTeamId)?.name}>{view.match?.teams.find(t=>t.id===view.match?.ownTeamId)?.name??(hunter?'Hledači':'Schovaní')}</span><span className="role-badge">{hunter?'Hledači':'Schovaní'} · {view.match?.round??1}. kolo</span></div>
+   <div className="phone-top"><span className="phone-team" title={view.match?.teams.find(t=>t.id===view.match?.ownTeamId)?.name}>{view.match?.teams.find(t=>t.id===view.match?.ownTeamId)?.name??(hunter?'Hledači':'Schovaní')}</span><span className="role-badge">{hunter?'Hledači':'Schovaní'} · {view.match?.round??1}. kolo</span>{headerStatus}</div>
    <div className="phone-clock"><span title="Celkový čas hry"><span>Čas</span><strong>{view.connected===false?'—:—:—':formatGameTime(view.elapsedMs)}</strong></span>{view.phase==='hiding'&&view.connected!==false?<span className="hiding-countdown" title="Čas na výběr stanoviště">Schovávání <b>{formatTime(view.hideRemainingMs)}</b></span>:<span className={`phase-label ${view.phase}`}>{view.connected===false?'Čeká na partii':prestart?'Před začátkem':view.phase==='needs_station'?'Nutné řešení':view.phase==='finished'?'Konec kola':view.phase==='awaiting_capture_confirmation'?'Potvrzení nalezení':view.phase==='settling'?'Vyhodnocení':view.move?.stage==='moving'?'Move · pauza':'Hledání'}</span>}</div>
    <HunterDistance view={view}/>
   </header>

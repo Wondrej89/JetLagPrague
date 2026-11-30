@@ -30,6 +30,9 @@ export interface MultiplayerEnvironment {
   RELEASE_BASE_URL: string;
   ROOMS: Namespace;
   LIMITS: Namespace;
+  PID_REFRESH?: Namespace;
+  PID_GITHUB_TOKEN?: string;
+  PID_ACTIONS?: { fetch(request: Request): Promise<Response> };
   RELEASES?: { fetch(request: Request): Promise<Response> };
   ALLOW_REFERENCE_RELEASE?: string;
   TEST_HIDE_MS?: string;

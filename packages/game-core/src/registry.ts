@@ -38,4 +38,5 @@ export const TEST_CARDS: CardDefinition[] = [
   {id:'curse-look',type:'curse',name:'Rozhlédněte se',icon:'✦',description:'Testovací ruční úkol: přečtěte název nejbližší ulice a potvrďte splnění.',effect:'curse',curse:{condition:'Přečtěte název nejbližší ulice.',blocksQuestions:false,manual:true}},
 ];
 /** Explicit local test rules, never represented as the official card rules. */
-export function simulationRules():GameRules {return {id:'prague-mvp-test-v1',label:'Testovací pravidla MVP · karty a doplňkové varianty nejsou schválené',testOnly:true,hideMs:45*60000,radiusMeters:400,gpsMaxAgeMs:120000,gpsMaxAccuracyM:50,handLimit:6,veto:{enabled:true,reward:false},randomize:{enabled:true,restartTimer:false},questions:questionRegistry({legacy:true}),cards:TEST_CARDS,deck:Array.from({length:8},()=>TEST_CARDS.map(c=>c.id)).flat()};}
+export const GAME_GPS_LIMITS = { gpsMaxAgeMs: 120_000, gpsMaxAccuracyM: 50 } as const;
+export function simulationRules():GameRules {return {id:'prague-mvp-test-v1',label:'Testovací pravidla MVP · karty a doplňkové varianty nejsou schválené',testOnly:true,hideMs:45*60000,radiusMeters:400,...GAME_GPS_LIMITS,handLimit:6,veto:{enabled:true,reward:false},randomize:{enabled:true,restartTimer:false},questions:questionRegistry({legacy:true}),cards:TEST_CARDS,deck:Array.from({length:8},()=>TEST_CARDS.map(c=>c.id)).flat()};}
