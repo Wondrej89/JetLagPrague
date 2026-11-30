@@ -1,7 +1,9 @@
 name: Update PID and game catalog
+run-name: ${{ inputs.refresh_request_id && format('PID refresh {0}', inputs.refresh_request_id) || 'Update PID and game catalog' }}
 on:
   schedule:
-    - cron: '17 4 * * *'
+    - cron: '0 3 * * *'
+      timezone: Europe/Prague
   workflow_dispatch:
     inputs:
       service_date:
@@ -13,17 +15,24 @@ on:
         required: false
         default: false
         type: boolean
+      refresh_request_id:
+        description: 'Identifikátor automatické aktualizace při založení hry. Pro ruční aktualizaci nechte prázdné.'
+        required: false
+        type: string
 permissions:
-  contents: write
-  actions: write
+  contents: read
 concurrency:
   group: pid-data-update
   cancel-in-progress: false
 jobs:
   update:
-    if: github.event_name == 'workflow_dispatch' || vars.PID_DAILY_REFRESH_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write
+    outputs:
+      app_ref: ${{ steps.publication.outputs.app_ref }}
+      pid_ref: ${{ steps.publication.outputs.pid_ref }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,7 +47,7 @@ jobs:
         working-directory: app
       - run: npm run typecheck
         working-directory: app
-      - run: npx vitest run packages/geo-core/src/pid-gtfs.test.ts scripts/gtfs-publication.test.ts
+      - run: npx vitest run packages/geo-core/src/pid-gtfs.test.ts scripts/gtfs-publication.test.ts scripts/pid-data-workflow.test.ts
         working-directory: app
       - name: Locate data branch
         id: data-branch
@@ -88,24 +97,36 @@ jobs:
             app/data/reports/game-release-pid.json
           if-no-files-found: ignore
       - name: Publish PID and game catalog in one atomic push
+        id: publication
         shell: bash
         run: |
           git -C publication add -- pid
           git -C app add -- data/releases
-          if git -C publication diff --cached --quiet && git -C app diff --cached --quiet; then
-            exit 0
+          if ! git -C publication diff --cached --quiet || ! git -C app diff --cached --quiet; then
+            for tree in app publication; do
+              git -C "$tree" config user.name 'github-actions[bot]'
+              git -C "$tree" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            done
+            # Advance both refs so both expected old tips participate in the atomic update.
+            git -C publication commit --allow-empty -m 'Synchronize verified PID snapshot'
+            git -C app commit --allow-empty -m 'Synchronize game release with verified PID'
+            git -C app fetch --no-tags --update-shallow "$GITHUB_WORKSPACE/publication" HEAD:refs/jetlag/pid-candidate
+            git -C app push --atomic origin HEAD:refs/heads/main refs/jetlag/pid-candidate:refs/heads/pid-data
           fi
-          for tree in app publication; do
-            git -C "$tree" config user.name 'github-actions[bot]'
-            git -C "$tree" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          done
-          # Advance both refs even when reusing one side. Both old tips then participate in the atomic update.
-          git -C publication commit --allow-empty -m 'Synchronize verified PID snapshot'
-          git -C app commit --allow-empty -m 'Synchronize game release with verified PID'
-          git -C app fetch --no-tags --update-shallow "$GITHUB_WORKSPACE/publication" HEAD:refs/jetlag/pid-candidate
-          git -C app push --atomic origin HEAD:refs/heads/main refs/jetlag/pid-candidate:refs/heads/pid-data
-      - name: Deploy web with published data
-        working-directory: app
-        run: gh workflow run pages.yml --ref main
-        env:
-          GH_TOKEN: ${{ github.token }}
+          echo "app_ref=$(git -C app rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "pid_ref=$(git -C publication rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Report failed PID update
+        if: failure()
+        run: echo "::error title=Aktualizace PID selhala::Podrobnosti najdete v logu neúspěšného kroku a v dostupném artefaktu pid-gtfs-diagnostics."
+  pages:
+    needs: update
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      app_ref: ${{ needs.update.outputs.app_ref }}
+      pid_ref: ${{ needs.update.outputs.pid_ref }}
+    secrets:
+      VITE_MAPY_API_KEY: ${{ secrets.VITE_MAPY_API_KEY }}

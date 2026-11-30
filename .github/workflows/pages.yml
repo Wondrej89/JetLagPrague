@@ -3,10 +3,21 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      app_ref:
+        required: true
+        type: string
+      pid_ref:
+        required: true
+        type: string
+    secrets:
+      VITE_MAPY_API_KEY:
+        required: false
 permissions:
   contents: read
 concurrency:
-  group: pages
+  group: ${{ inputs.app_ref != '' && 'pages-pid' || 'pages' }}
   cancel-in-progress: true
 jobs:
   build:
@@ -14,11 +25,17 @@ jobs:
     timeout-minutes: 60
     env:
       VITE_MULTIPLAYER_URL: ${{ vars.MULTIPLAYER_URL || 'https://jetlag-prague-multiplayer.wondrej-blogspot.workers.dev' }}
+      VITE_MAPY_API_KEY: ${{ secrets.VITE_MAPY_API_KEY }}
+      VITE_PUBLISHER_URL: ${{ vars.PUBLISHER_URL }}
+    outputs:
+      release_id: ${{ steps.scope.outputs.release_id }}
     permissions:
       contents: read
       pages: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.app_ref || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -57,10 +74,22 @@ jobs:
         if: steps.multiplayer-status.outputs.fixed_medium == 'true'
         run: echo 'The production Worker enforces Medium.'
       - run: npm ci
+      - name: Check whether the deployment changes only PID
+        id: scope
+        env:
+          PID_ONLY_REQUESTED: ${{ inputs.app_ref != '' && inputs.pid_ref != '' }}
+        run: npx tsx scripts/pages-pid-scope.ts plan
       - run: npm run lint
+        if: steps.scope.outputs.data_only != 'true'
       - run: npm test
+        if: steps.scope.outputs.data_only != 'true'
       - run: npm run test:multiplayer
+        if: steps.scope.outputs.data_only != 'true'
       - run: npm run data:check
+        if: steps.scope.outputs.data_only != 'true'
+      - name: Check transport snapshot and release validation
+        if: steps.scope.outputs.data_only == 'true'
+        run: npx vitest run packages/geo-core/src/pid-gtfs.test.ts packages/geo-core/src/game-release.test.ts scripts/gtfs-publication.test.ts
       - name: Locate published PID data branch
         id: pid-data
         shell: bash
@@ -76,7 +105,7 @@ jobs:
         if: steps.pid-data.outputs.exists == 'true'
         uses: actions/checkout@v4
         with:
-          ref: pid-data
+          ref: ${{ inputs.pid_ref || 'pid-data' }}
           path: .pid-publication
       - name: Stage published PID without upstream downloads
         if: steps.pid-data.outputs.exists == 'true'
@@ -92,12 +121,12 @@ jobs:
           npm run release:pid:check -- .pid-publication/pid
       - run: npm run pid:check
       - run: npm run build
-        env:
-          VITE_MAPY_API_KEY: ${{ secrets.VITE_MAPY_API_KEY }}
-          VITE_PUBLISHER_URL: ${{ vars.PUBLISHER_URL }}
       - name: Verify alignment in the final Pages artifact
-        run: npm run release:pid:check -- dist/site/editor/pid dist/site/releases
+        run: |
+          npm run release:pid:check -- dist/site/editor/pid dist/site/releases
+          npx tsx scripts/pages-pid-scope.ts mark
       - name: Select E2E Chromium
+        if: steps.scope.outputs.data_only != 'true'
         shell: bash
         run: |
           # Hosted Ubuntu already includes Chrome and its native dependencies.
@@ -110,11 +139,13 @@ jobs:
             npx playwright install --with-deps chromium
           fi
       - name: E2E against the exact Pages artifact
+        if: steps.scope.outputs.data_only != 'true'
         run: npm run test:e2e
         env:
           CI: 'true'
           PLAYWRIGHT_SKIP_BUILD: '1'
       - name: Two-phone multiplayer E2E
+        if: steps.scope.outputs.data_only != 'true'
         run: npm run test:multiplayer:e2e
         env:
           CI: 'true'
@@ -133,13 +164,44 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    concurrency:
+      group: pages-publication
+      cancel-in-progress: false
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Verify the deployment is still current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_REF: ${{ inputs.app_ref || github.sha }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [ "$APP_REF" != "$latest" ]; then
+            echo "::error::Větev main se během sestavení změnila. Zveřejnit lze pouze nejnovější commit."
+            exit 1
+          fi
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Wait for the public catalog
+        env:
+          EXPECTED_RELEASE: ${{ needs.build.outputs.release_id }}
+        run: |
+          node --input-type=module <<'JS'
+          import { setTimeout } from 'node:timers/promises';
+          for (let attempt = 0; attempt < 24; attempt++) {
+            try {
+              const url = new URL('https://wondrej89.github.io/JetLagPrague/releases/current.json');
+              url.searchParams.set('check', Date.now());
+              const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+              if (response.ok && (await response.json()).current?.releaseId === process.env.EXPECTED_RELEASE) process.exit(0);
+            } catch {}
+            await setTimeout(5000);
+          }
+          throw new Error('Pages zatím nezveřejnily očekávaný herní katalog.');
+          JS

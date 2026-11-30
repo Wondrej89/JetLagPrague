@@ -22,6 +22,10 @@ Automatická obnova nejprve z přesného předchozího snapshotu reprodukuje sez
 
 Nový soubor vydání je neměnný. Aktualizace zapisuje úplný soubor před atomickým přejmenováním `current.json`. GitHub Actions ověří oba katalogy a posune `main` i `pid-data` jediným atomickým pushem. Vyžaduje právo GitHub Actions zapisovat na obě větve. Neběžný souběžný zápis nebo zamítnutí jedné větve vyžaduje nový běh s aktualizovanými podklady. Pages ověřuje soulad zdrojů a sestaveného artefaktu. Při neúspěšném nasazení nadále obsluhuje předchozí artefakt. Starší hry načítají historické vydání podle svého uloženého `releaseId`.
 
+Synchronizační workflow volá Pages se dvěma přesnými commity v rámci téhož běhu. Stránka `publication-build.json` dokládá otisk nasazeného aplikačního kódu a nastavení sestavení. Když se otisk shoduje a porovnání veřejného a nového vydání potvrdí změnu omezenou na PID a zachování historie, Pages spustí cílené testy a datové validace, sestaví artefakt a ověří dostupnost nového ukazatele. Push aplikačního kódu, přímé ruční spuštění Pages a jakýkoli nesoulad nasazeného otisku vyžadují plnou sadu včetně E2E. První nasazení vytvoří veřejný otisk po plné sadě. Veřejný Worker ověří obsah, checksumy a stáří vydání při založení nové místnosti.
+
+Synchronizační workflow používá vestavěný `GITHUB_TOKEN`. Úloha `update` potřebuje `contents: write` pro atomický zápis do obou větví. Volaný Pages job potřebuje `contents: read`, `pages: write` a `id-token: write`.
+
 Místní ověření nad checkoutem větve `pid-data`:
 
 ```sh
@@ -31,7 +35,7 @@ npm run release:check
 npm run test:multiplayer
 ```
 
-Denní běh lze povolit proměnnou `PID_DAILY_REFRESH_ENABLED=true`. Ruční běh je dostupný i bez ní. Aktuální datum pro založení ostrých místností vyhodnocuje samotný multiplayerový Worker.
+Denní běh je naplánovaný na 3:00 v `Europe/Prague`. Ruční spuštění je dostupné ve stejném workflow. [Běhy workflow PID](https://github.com/Wondrej89/JetLagPrague/actions/workflows/pid-data.yml)
 
 Historický počáteční release z 18. 10. 2026 má **0 schválených parků, 3 letiště, 169 administrativních území a 1 465 referenčních zastávek v herní oblasti** ze snapshotu PID 2026-10-16. Jde o `kind: reference`, ne schválení dat pro dnešní hru. Schválení parků uložená pouze ve vašem prohlížeči nejsou přístupná automatickému buildu. Vaše rozhodnutí převezme první skutečná publikace z editoru. Licence/datum dodaných administrativních podkladů zůstávají výslovně nedoložené; toto vydání jejich stav nezastírá.
 

@@ -18,6 +18,14 @@ class_name = "GameRoom"
 name = "LIMITS"
 class_name = "RoomRateLimiter"
 
+[[durable_objects.bindings]]
+name = "PID_REFRESH"
+class_name = "PidRefreshCoordinator"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["GameRoom", "RoomRateLimiter"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["PidRefreshCoordinator"]

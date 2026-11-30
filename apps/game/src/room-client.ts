@@ -1,5 +1,5 @@
-import type { Command, RoleView } from '../../../packages/game-core/src/types';
-import { ROOM_CANCELLED_CODE, type RoomCredentials, type RoomSession, type RoomSnapshot } from '../../../packages/game-core/src/room-protocol';
+import type { Command, Fix, RoleView } from '../../../packages/game-core/src/types';
+import { PUBLIC_GAME_SIZE, ROOM_CANCELLED_CODE, type PidRefreshStatus, type RoomCredentials, type RoomSession, type RoomSnapshot } from '../../../packages/game-core/src/room-protocol';
 import type { GameTransport } from '../../../packages/game-ui/src/runtime';
 import type { PhotoRepository } from '../../../packages/game-ui/src/Phone';
 
@@ -54,6 +54,40 @@ export async function enterRoom(path: string, input?: unknown) {
     throw new RoomError(response.status, 'Herní server nevrátil týmovou relaci. Zkuste to znovu.');
   }
   return await response.json() as RoomCredentials;
+}
+
+export async function createRoom(fix: Fix, signal: AbortSignal): Promise<RoomCredentials | PidRefreshStatus> {
+  const response = await request('/rooms', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fix, size: PUBLIC_GAME_SIZE }), signal,
+  });
+  if (response.status === 202) return await response.json() as PidRefreshStatus;
+  if (response.status === 201) return await response.json() as RoomCredentials;
+  throw new RoomError(response.status, 'Herní server nevrátil týmovou relaci. Zkuste to znovu.');
+}
+
+export async function waitForPidRefresh(first: PidRefreshStatus, signal: AbortSignal) {
+  let status = first;
+  const deadline = performance.now() + 46 * 60_000;
+  while (status.state === 'preparing' && performance.now() < deadline) {
+    await new Promise<void>((resolve, reject) => {
+      signal.throwIfAborted();
+      const timer = window.setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, 15_000);
+      function stop() { clearTimeout(timer); reject(signal.reason); }
+      signal.addEventListener('abort', stop, { once: true });
+    });
+    try {
+      status = await (await request('/rooms/pid-refresh', { signal })).json() as PidRefreshStatus;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof RoomError && error.status < 500 && error.status !== 429) throw error;
+      continue;
+    }
+    if (status.day !== first.day) {
+      throw new Error('Začal nový pražský den. Zkus založit místnost znovu.');
+    }
+  }
+  if (status.state !== 'ready') throw new Error('Aktuální data PID se nepodařilo zveřejnit. Zkus založení místnosti znovu později.');
 }
 
 export type LinkState = 'connecting' | 'online' | 'offline' | 'replaced' | 'expired' | 'cancelled';

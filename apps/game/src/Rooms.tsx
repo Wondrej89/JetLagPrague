@@ -1,9 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { PUBLIC_GAME_SIZE, type RoomCredentials } from '../../../packages/game-core/src/room-protocol';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { RoomCredentials } from '../../../packages/game-core/src/room-protocol';
 import { MobilePreview } from '../../../packages/game-ui/src/Phone';
 import { RoomGame, RoomUnavailable } from './RoomGame';
 import { LocationHelp, useFounderLocation } from './RoomLocation';
-import { apiBase, enterRoom, getStatus, readSession, remember } from './room-client';
+import { apiBase, createRoom, enterRoom, getStatus, readSession, remember, waitForPidRefresh } from './room-client';
 
 const previewRole = new URLSearchParams(location.search).get('role');
 const invitationCode = new URLSearchParams(location.search).get('join');
@@ -21,6 +21,9 @@ export function Rooms() {
   const [recovery, setRecovery] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [updatingPid, setUpdatingPid] = useState(false);
+  const creation = useRef<AbortController>(null);
+  useEffect(() => () => creation.current?.abort(), []);
   const landing = !session && previewRole !== 'hunter' && previewRole !== 'hider';
   const gps = useFounderLocation(landing && !!apiBase);
   useEffect(() => {
@@ -32,30 +35,48 @@ export function Rooms() {
     return () => { current = false; };
   }, [session]);
 
-  async function enter(action: () => Promise<RoomCredentials | null>) {
+  async function enter(action: () => Promise<RoomCredentials | null>, signal?: AbortSignal) {
     setBusy(true); setError('');
     try {
       const auth = await action();
-      if (!auth) return;
+      if (!auth || signal?.aborted) return;
       try { remember(auth); } catch { setError('Prohlížeč neuložil relaci. Pro návrat si uschovej obnovovací kód.'); }
       setBackup(auth.recoveryCode);
       setSession(auth);
-    } catch (error) { setError(displayError(error)); }
-    finally { setBusy(false); }
+    } catch (error) { if (!signal?.aborted) setError(displayError(error)); }
+    finally {
+      if (!signal?.aborted) { setBusy(false); setUpdatingPid(false); }
+    }
   }
 
   function create() {
     setScreen('create');
+    const controller = new AbortController();
+    creation.current = controller;
+    const { signal } = controller;
     void enter(async () => {
-      const fix = await gps.measure();
-      return fix ? enterRoom('/rooms', { fix, size: PUBLIC_GAME_SIZE }) : null;
-    });
+      let fix = await gps.measure();
+      if (!fix || signal.aborted) return null;
+      const result = await createRoom(fix, signal);
+      if (!('state' in result)) return result;
+      setUpdatingPid(true);
+      await waitForPidRefresh(result, signal);
+      signal.throwIfAborted();
+      fix = await gps.measure();
+      if (!fix) return null;
+      const created = await createRoom(fix, signal);
+      if ('state' in created) throw new Error('Herní server zatím nemá nové vydání PID. Zkus založení místnosti znovu.');
+      return created;
+    }, signal);
   }
 
   function show(next: Screen) {
     setError('');
     setScreen(next);
     if (next === 'home') {
+      creation.current?.abort();
+      setBusy(false);
+      setUpdatingPid(false);
       const url = new URL(location.href);
       if (url.searchParams.has('join')) {
         url.searchParams.delete('join');
@@ -96,7 +117,7 @@ export function Rooms() {
     rules: 'Jak se hraje', recover: 'Obnovit tým na tomto telefonu' }[screen];
   return <main key={screen} className={`room-screen entry-screen entry-${screen}`} aria-labelledby="entry-title">
     <div className="room-screen-content entry-content">
-      {screen !== 'home' && <button className="room-control room-quiet entry-back" disabled={busy}
+      {screen !== 'home' && <button className="room-control room-quiet entry-back" disabled={busy && !updatingPid}
         onClick={() => show('home')}>‹ Zpět na úvod</button>}
       {screen === 'home' && <img className="entry-icon" src={icon} alt="" width="80" height="80"/>}
       <h1 id="entry-title">{title}</h1>
@@ -131,7 +152,9 @@ export function Rooms() {
         <li><strong>Hledači</strong> pokládají otázky o poloze a podle odpovědí zužují oblast hledání. Schovaní za odpovědi získávají karty.</li>
         <li><strong>Po prvním kole</strong> si týmy vymění role. Vyhraje tým s delším výsledným časem schovávání po započtení bonusů a postihů.</li>
       </ol>}
-        {busy && <p role="status">Ověřuji požadavek…</p>}
+        {busy && <p role="status">{updatingPid
+          ? 'Probíhá aktualizace zastávek PID. Připravujeme aktuální dopravní data pro dnešní hru.'
+          : 'Ověřuji požadavek…'}</p>}
     </div>
   </main>;
 }

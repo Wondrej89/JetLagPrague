@@ -1,15 +1,17 @@
-# PID: GTFS, pravidla a ruční aktualizace (iterace 03B)
+# PID: GTFS, pravidla a aktualizace
 
 Editor používá skutečnou plánovanou obsluhu a geometrii PID. Mapy.com dodává pouze dlaždice. Podrobný [audit úplného GTFS z 16. 10. 2026](../data/source-metadata/pid-gtfs-source-audit.md) předcházel implementaci. [Zadání](../CODEX_UKOL_03B_GTFS.md) vymezuje rozsah bez hráčských účtů a multiplayeru.
 
 ## Aktualizace na GitHub Pages
 
+GitHub Actions na výchozí větvi `main` plánuje aktualizaci každý den ve 3:00 v časové zóně `Europe/Prague` se započtením letního času. Provozní den určuje pražské datum v okamžiku spuštění. Průběh úloh `update` a `pages` je vidět v detailu běhu. [Denní workflow](https://github.com/Wondrej89/JetLagPrague/actions/workflows/pid-data.yml)
+
+**Ruční spuštění**
+
 1. V editoru otevřete **Doprava PID → Aktualizovat data PID ↗**. Odkaz vede na [Update PID and game catalog](https://github.com/Wondrej89/JetLagPrague/actions/workflows/pid-data.yml).
 2. Zvolte **Run workflow** na větvi `main`. Pro ostrý katalog použijte dnešní datum v **Europe/Prague** nebo ponechte pole prázdné. Ověřený snapshot dnešního dne se znovu použije. Volba `force` vynutí nové stažení.
-3. Workflow ověří GTFS, obnoví herní vydání a atomicky zapíše obě větve. Potom spustí Pages. Artefakt `pid-gtfs-diagnostics` obsahuje výsledek zpracování zdrojů i seznam uzlů vyřazených z herní nabídky k revizi. Při chybě validace se větve neposunou. Pokud selže až nasazení, předchozí web zůstane dostupný a Pages workflow lze spustit znovu.
+3. Workflow ověří GTFS, obnoví herní vydání a atomicky zapíše obě větve. Nasazení Pages běží uvnitř téhož workflow a při změně omezené na PID používá cílené testy. Artefakt `pid-gtfs-diagnostics` obsahuje výsledek zpracování zdrojů i seznam uzlů vyřazených z herní nabídky k revizi. Při chybě validace se větve neposunou. Pokud selže nasazení, předchozí web zůstane dostupný a workflow lze spustit znovu.
 4. V editoru zvolte **Načíst publikovaný výsledek**. Zkontrolujte datum, čas posledního sestavení, adaptér, kontrolní součet, aktivní stanoviště a rozdíly **skupin i tras**. Přijetí porovnané verze je výslovné. Obnovení stránky rovněž kontroluje hotovou publikaci a může převzít novější ověřenou verzi. Editor přednostně vybírá ověřený dnešek, jinak poslední dostupnou referenci do dneška. Jiný konkrétní den lze prohlédnout importem jeho neměnného snapshotu z katalogu; starší i budoucí datum je výslovně referenční.
-
-GitHub ověřuje oprávnění ke spuštění workflow. Editor čte statický katalog. Pro denní obnovu nastavte proměnnou repozitáře `PID_DAILY_REFRESH_ENABLED=true`. GitHub spouští tentýž postup každý den v 05:17 pražského zimního času a v 06:17 v létě (04:17 UTC). Provozní den určuje pražské datum v okamžiku spuštění.
 
 Pages před i po sestavení porovná datum, ID a checksum snapshotu z `pid-data` s herním vydáním. Chybějící větev nebo nesoulad nasazení zastaví. Běžný push kódu ověřuje hotové soubory. Stažení GTFS patří do synchronizačního workflow. [Podrobnosti o obnovení herního vydání](PUBLISHING.md#synchronizace-pid-a-herního-katalogu)
 

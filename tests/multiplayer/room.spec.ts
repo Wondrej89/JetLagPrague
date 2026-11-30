@@ -275,8 +275,10 @@ test('a stale catalog shows the daily publication error and allows another attem
   const context = await device(browser, { permissions:['geolocation'], geolocation:station });
   try {
     const headers = { 'Access-Control-Allow-Origin': origin.slice(0,-1) };
+    let automaticFailure = false;
     await context.route('http://127.0.0.1:4180/rooms', async route => {
       if (route.request().method() !== 'POST') return route.continue();
+      if (automaticFailure) return route.fulfill({ status:202, headers, json:{ state:'failed', day:'2026-11-30' } });
       await route.fulfill({ status:409, headers, json:{ error:
         'Nové místnosti vyžadují schválené herní podklady s aktuálními daty PID. Zkuste to po zveřejnění denní aktualizace.',
       } });
@@ -290,10 +292,54 @@ test('a stale catalog shows the daily publication error and allows another attem
     await expect(page.getByRole('alert')).toContainText('po zveřejnění denní aktualizace');
     await expect(button).toBeEnabled();
     await expect(page.getByTestId('room-code')).toHaveCount(0);
+    automaticFailure = true;
+    await button.click();
+    await expect(page.getByRole('alert')).toContainText('Aktuální data PID se nepodařilo zveřejnit.');
+    await expect(page.getByTestId('room-code')).toHaveCount(0);
     await context.unroute('http://127.0.0.1:4180/rooms');
     await button.click();
     await expect(page.getByRole('heading', { name:'Čekáme na druhý tým' })).toBeVisible({timeout:30_000});
     expect(pidRequests).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('a founder waits for published PID and enters the new room without a second click', async ({ browser }) => {
+  const context = await device(browser, { permissions: ['geolocation'], geolocation: station });
+  try {
+    const page = await context.newPage();
+    const headers = { 'Access-Control-Allow-Origin': origin.slice(0, -1) };
+    const day = '2026-11-30';
+    let creates = 0, checked = 0;
+    let founderFix: { point: [number, number]; at: number; accuracy: number } | undefined;
+    await context.route('http://127.0.0.1:4180/rooms', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const input = route.request().postDataJSON();
+      expect(input.size).toBe('medium');
+      if (++creates === 1) {
+        founderFix = input.fix;
+        await route.fulfill({ status: 202, headers, json: { state: 'preparing', day } });
+        return;
+      }
+      expect(input.fix).toMatchObject({ point: founderFix?.point, accuracy: founderFix?.accuracy });
+      expect(input.fix.at).toBeGreaterThan(founderFix!.at);
+      await route.continue();
+    });
+    await context.route('http://127.0.0.1:4180/rooms/pid-refresh', async route => {
+      expect(route.request().method()).toBe('GET');
+      expect(route.request().headers().authorization).toBeUndefined();
+      checked++;
+      await context.setGeolocation(station);
+      await route.fulfill({ headers, json: { state: 'ready', day } });
+    });
+    await page.goto(origin);
+    await page.getByRole('button', { name: 'Založit novou hru' }).click();
+    await expect(page.getByRole('status')).toHaveText(
+      'Probíhá aktualizace zastávek PID. Připravujeme aktuální dopravní data pro dnešní hru.',
+    );
+    await expect(page.getByRole('button', { name: 'Vytvořit místnost' })).toBeDisabled();
+    await expect(page.getByRole('heading', { name: 'Čekáme na druhý tým' })).toBeVisible({ timeout: 40_000 });
+    expect(creates).toBe(2);
+    expect(checked).toBe(1);
   } finally { await context.close(); }
 });
 
