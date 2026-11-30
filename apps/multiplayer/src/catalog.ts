@@ -18,19 +18,6 @@ export function configured(env: MultiplayerEnvironment) {
   } catch { return false; }
 }
 
-export async function loadPublishedRelease(env: MultiplayerEnvironment, id?: string) {
-  requireRequest(configured(env), 503, 'Herní server čeká na konfiguraci katalogu.');
-  try {
-    const { release } = await loadGameDataRelease(env.RELEASE_BASE_URL, async (url, init) => {
-      const request = new Request(url, { ...init, redirect: 'manual', credentials: 'omit' });
-      return env.RELEASES ? env.RELEASES.fetch(request) : fetch(request);
-    }, id, true);
-    return release;
-  } catch {
-    throw new RequestError(503, 'Publikované herní podklady se nepodařilo ověřit.');
-  }
-}
-
 export class RoomCatalog {
   private pinned?: ReturnType<typeof this.load>;
   private pinnedId?: string;
@@ -56,8 +43,17 @@ export class RoomCatalog {
   }
 
   private async load(id?: string) {
-    const release = await loadPublishedRelease(this.env, id);
-    return { release, resolver: createGeoResolver(release) };
+    const env = this.env;
+    requireRequest(configured(env), 503, 'Herní server čeká na konfiguraci katalogu.');
+    try {
+      const { release } = await loadGameDataRelease(env.RELEASE_BASE_URL, async (url, init) => {
+        const request = new Request(url, { ...init, redirect: 'manual', credentials: 'omit' });
+        return env.RELEASES ? env.RELEASES.fetch(request) : fetch(request);
+      }, id, true);
+      return { release, resolver: createGeoResolver(release) };
+    } catch {
+      throw new RequestError(503, 'Publikované herní podklady se nepodařilo ověřit.');
+    }
   }
 }
 

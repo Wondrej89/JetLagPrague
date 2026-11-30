@@ -4,13 +4,11 @@ import {
 } from '../../../packages/game-core/src/index';
 import type { TeamId } from '../../../packages/game-core/src/match-types';
 import { ROOM_CANCELLED_CODE, type RoomCredentials, type RoomSnapshot } from '../../../packages/game-core/src/room-protocol';
-import { gamePublicationErrors } from '../../../packages/geo-core/src/game-release';
 import { sha256 } from '../../../packages/geo-core/src/pid-snapshot';
-import { liveRules, RoomCatalog, testConfiguration, validateFounderMeasurement, validateFounderLocation } from './catalog';
+import { liveRules, RoomCatalog, validateFounderMeasurement, validateFounderLocation } from './catalog';
 import { advanceDeadlines, clockRunning, nextDeadline } from './clock';
 import { bearerHash, bytes, errorResponse, json, randomSecret, readJson, requireRequest, RequestError, secretPattern } from './http';
 import { founderSchema, mediaReferences, parse, parseCommand, recoverySchema } from './input';
-import { hasPidRefresh, pidRefreshRequest } from './pid-refresh';
 import { openPair, type DurableState, type MultiplayerEnvironment } from './platform';
 import { allowed, clearRoom, getPayload, getRoom, putPayload, putRoom, setupStore, type Room, type Seat } from './store';
 
@@ -90,9 +88,6 @@ export class GameRoom {
       validateFounderMeasurement(fix, now);
       const { release } = await this.catalog.current();
       validateFounderLocation(release, fix);
-      if (hasPidRefresh(this.env) && !testConfiguration(this.env) && gamePublicationErrors(release).length) {
-        return pidRefreshRequest(this.env, 'POST');
-      }
       const { rules, reference } = liveRules(release, this.env);
       const id = crypto.randomUUID();
       const auth = await issue({ id, code });

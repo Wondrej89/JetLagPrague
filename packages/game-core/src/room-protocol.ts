@@ -3,11 +3,6 @@ import type { TeamId } from './match-types';
 
 export const PUBLIC_GAME_SIZE = 'medium';
 export const ROOM_CANCELLED_CODE = 4005;
-
-export interface PidRefreshStatus {
-  state: 'preparing' | 'ready' | 'failed';
-  day: string;
-}
 export const FOUNDER_GPS_LIMITS = { gpsMaxAgeMs: 30_000, gpsMaxAccuracyM: 100 } as const;
 
 export interface RoomSession {

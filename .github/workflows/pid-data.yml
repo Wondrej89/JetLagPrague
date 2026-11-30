@@ -1,5 +1,4 @@
 name: Update PID and game catalog
-run-name: ${{ inputs.refresh_request_id && format('PID refresh {0}', inputs.refresh_request_id) || 'Update PID and game catalog' }}
 on:
   schedule:
     - cron: '0 3 * * *'
@@ -15,10 +14,6 @@ on:
         required: false
         default: false
         type: boolean
-      refresh_request_id:
-        description: 'Identifikátor automatické aktualizace při založení hry. Pro ruční aktualizaci nechte prázdné.'
-        required: false
-        type: string
 permissions:
   contents: read
 concurrency:

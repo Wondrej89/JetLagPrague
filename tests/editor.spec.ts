@@ -33,6 +33,9 @@ test('nakreslí herní polygon s otvorem, bod a linii, upraví vrcholy, uloží 
   const failures: string[] = [];
   page.on('pageerror', e => failures.push(e.message));
   await page.goto('/');
+  await page.getByRole('button', { name: 'Nastavení mapy' }).click();
+  await page.getByLabel('Klientský API klíč Mapy.com').fill('');
+  await page.getByRole('button', { name: 'Použít klíč' }).click();
   await expect(page.getByText('Chybí API klíč Mapy.com')).toBeVisible();
   await expect(page.locator('.app-shell')).toHaveAttribute('aria-busy','false');
   await expect.poll(async()=>(await world(page)).layers.some(layer=>layer.kind==='cadastral')).toBe(true);

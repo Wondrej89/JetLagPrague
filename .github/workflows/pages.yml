@@ -188,20 +188,28 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
-      - name: Wait for the public catalog
+      - name: Verify the public catalog and PWA manifest
         env:
           EXPECTED_RELEASE: ${{ needs.build.outputs.release_id }}
         run: |
           node --input-type=module <<'JS'
           import { setTimeout } from 'node:timers/promises';
+          const site = new URL('https://wondrej89.github.io/JetLagPrague/');
+          const manifestUrl = new URL('manifest.webmanifest', site);
+          async function read(path) {
+            const url = new URL(path, site);
+            url.searchParams.set('check', Date.now());
+            const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+            return response.ok ? await response.json() : null;
+          }
           for (let attempt = 0; attempt < 24; attempt++) {
             try {
-              const url = new URL('https://wondrej89.github.io/JetLagPrague/releases/current.json');
-              url.searchParams.set('check', Date.now());
-              const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
-              if (response.ok && (await response.json()).current?.releaseId === process.env.EXPECTED_RELEASE) process.exit(0);
+              const [catalog, manifest] = await Promise.all([read('releases/current.json'), read(manifestUrl)]);
+              if (catalog?.current?.releaseId === process.env.EXPECTED_RELEASE && manifest?.display === 'standalone' &&
+                  new URL(manifest.start_url, manifestUrl).href === site.href &&
+                  new URL(manifest.scope, manifestUrl).href === site.href) process.exit(0);
             } catch {}
             await setTimeout(5000);
           }
-          throw new Error('Pages zatím nezveřejnily očekávaný herní katalog.');
+          throw new Error('Pages zatím nezveřejnily očekávaný herní katalog a PWA manifest.');
           JS

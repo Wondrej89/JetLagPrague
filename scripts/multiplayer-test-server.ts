@@ -8,27 +8,21 @@ export const TEST_ORIGIN = 'http://127.0.0.1:4181';
 export function localWorker(options: {
   port?: number; persist?: string; reference?: boolean; hideMs?: number;
   releaseDirectory?: string; referenceCatalog?: boolean; origin?: string;
-  pidActions?: (request: Request) => Promise<Response>;
 } = {}) {
   const dir = resolve('dist/multiplayer');
   const config: V4MiniflareOptions = {
     host: '127.0.0.1', port: options.port ?? 0,
     modules: true, scriptPath: resolve(dir,'worker.js'), modulesRoot: dir,
     compatibilityDate: '2026-10-18',
-    durableObjects: {
-      ROOMS: { className: 'GameRoom', useSQLite: true }, LIMITS: { className: 'RoomRateLimiter', useSQLite: true },
-      ...(options.pidActions && { PID_REFRESH: { className: 'PidRefreshCoordinator', useSQLite: true } }),
-    },
+    durableObjects: { ROOMS: { className: 'GameRoom', useSQLite: true }, LIMITS: { className: 'RoomRateLimiter', useSQLite: true } },
     name: 'jetlag-multiplayer-test',
     resourcePersistencePath: options.persist,
     bindings: {
       ALLOWED_ORIGIN: options.origin ?? TEST_ORIGIN, RELEASE_BASE_URL: 'https://catalog.test/',
       ALLOW_REFERENCE_RELEASE: options.reference === false ? 'false' : 'true',
       TEST_HIDE_MS: String(options.hideMs ?? 15_000),
-      ...(options.pidActions && { PID_GITHUB_TOKEN: 'test-actions-token' }),
     },
     serviceBindings: {
-      ...(options.pidActions && { PID_ACTIONS: request => options.pidActions!(request as unknown as Request) }),
       RELEASES: async request => {
         const file = new URL(request.url).pathname.slice(1);
         if (!/^(?:current\.json|release-[a-f0-9]{64}\.json)$/.test(file)) return new Response(null, { status: 404 });

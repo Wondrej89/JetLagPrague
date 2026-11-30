@@ -4,7 +4,6 @@ import { expect, it } from 'vitest';
 import { pragueDate } from '../packages/geo-core/src/pid-snapshot';
 
 const workflow = load(readFileSync(new URL('../.github/workflows/pid-data.yml', import.meta.url), 'utf8')) as {
-  'run-name': string;
   on: { schedule: { cron: string; timezone: string }[]; workflow_dispatch: { inputs: object } };
   concurrency: Record<string, unknown>;
   jobs: {
@@ -15,10 +14,8 @@ const workflow = load(readFileSync(new URL('../.github/workflows/pid-data.yml', 
 
 it('admits both scheduled and manual runs into update and publishes only after validation', () => {
   expect(workflow.on.schedule).toEqual([{ cron: '0 3 * * *', timezone: 'Europe/Prague' }]);
-  expect(workflow.on.workflow_dispatch.inputs).toHaveProperty('service_date');
-  expect(workflow.on.workflow_dispatch.inputs).toHaveProperty('force');
-  expect(workflow.on.workflow_dispatch.inputs).toHaveProperty('refresh_request_id');
-  expect(workflow['run-name']).toContain("format('PID refresh {0}', inputs.refresh_request_id)");
+  expect(Object.keys(workflow.on).sort()).toEqual(['schedule', 'workflow_dispatch']);
+  expect(Object.keys(workflow.on.workflow_dispatch.inputs).sort()).toEqual(['force', 'service_date']);
   expect(workflow.jobs.update.if).toBeUndefined();
   expect(workflow.concurrency).toEqual({ group: 'pid-data-update', 'cancel-in-progress': false });
   expect(workflow.jobs.update.permissions).toMatchObject({ contents: 'write' });

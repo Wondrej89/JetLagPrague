@@ -3,18 +3,18 @@ import { sha256 } from '../../../packages/geo-core/src/pid-snapshot';
 import { configured } from './catalog';
 import { errorResponse, json, randomCode, readJson, requireRequest, RequestError } from './http';
 import { codeSchema, founderSchema, parse, roomIdSchema } from './input';
-import { hasPidRefresh, pidRefreshRequest } from './pid-refresh';
 import type { DurableState, MultiplayerEnvironment } from './platform';
 import { allowed, setupStore } from './store';
 
 export { GameRoom } from './room';
-export { PidRefreshCoordinator } from './pid-refresh';
+
+// Retain the v2 class for deployments that already registered its SQLite namespace.
+export class PidRefreshCoordinator {
+  fetch() { return new Response(null, { status: 404 }); }
+}
 
 const limits = {
   create: { count: 8, ms: 600_000 },
-  // A shared network can have several waiting founders. Each uses two requests during a refresh.
-  createWithPid: { count: 24, ms: 600_000 },
-  pidStatus: { count: 120, ms: 60_000 },
   join: { count: 30, ms: 600_000 },
   recover: { count: 12, ms: 600_000 },
   socket: { count: 180, ms: 60_000 },
@@ -52,13 +52,8 @@ async function route(request: Request, env: MultiplayerEnvironment) {
   const method = request.method;
   if (pathname === '/status' && method === 'GET') return json({ configured: configured(env), size: PUBLIC_GAME_SIZE });
   requireRequest(configured(env), 503, 'Herní server čeká na konfiguraci.');
-  if (pathname === '/rooms/pid-refresh' && method === 'GET') {
-    requireRequest(hasPidRefresh(env), 404, 'Aktualizace PID na tomto serveru není dostupná.');
-    await rate(request, env, 'pidStatus');
-    return pidRefreshRequest(env, 'GET');
-  }
   if (pathname === '/rooms' && method === 'POST') {
-    await rate(request, env, hasPidRefresh(env) ? 'createWithPid' : 'create');
+    await rate(request, env, 'create');
     const input = parse(founderSchema, await readJson(request), 'Je nutná platná GPS. Veřejná hra používá pravidla Medium.');
     for (let attempt = 0; attempt < 24; attempt++) {
       const code = randomCode(), stub = env.ROOMS.get(env.ROOMS.idFromName(code));
