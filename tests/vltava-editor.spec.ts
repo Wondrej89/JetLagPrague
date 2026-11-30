@@ -92,7 +92,6 @@ test('editor řek rozšíří vodní plochu, vykreslí oddělení u Žofína a o
  await expect(land).toContainText('23 oblastí',{timeout:30000});
 
  const site=source.sites.find(item=>item.name==='Ostrov Žofín')!;
- const siteMarker=page.locator(`[data-river-site="${site.id}"]`);
  const map=page.getByTestId('map');
  await page.getByRole('button',{name:/Zpět na Prahu/}).click();
  await expect(map).toHaveAttribute('data-map-zoom','12');
@@ -104,14 +103,27 @@ test('editor řek rozšíří vodní plochu, vykreslí oddělení u Žofína a o
   await map.locator('.leaflet-control-zoom-in').click();
   await expect(map).toHaveAttribute('data-map-zoom',String(zoom));
  }
- await expect.poll(async()=>siteMarker.boundingBox().then(box=>!!box)).toBe(true);
- const pixel=async([x,y]:number[])=>{
-  const box=(await siteMarker.boundingBox())!;
-  const scale=256*2**17,mercator=(lat:number)=>Math.asinh(Math.tan(lat*Math.PI/180));
-  return [box.x+box.width/2+(x-site.point[0])*scale/360,box.y+box.height/2+(mercator(site.point[1])-mercator(y))*scale/(2*Math.PI)] as const;
+ const mapPixels=async(points:number[][])=>{
+  let pixels:[number,number][]=[];
+  await expect.poll(async()=>{
+   // The SVG annotations are rebuilt during redraws. Read the marker and
+   // project all points in one browser evaluation instead of retaining a path.
+   pixels=await map.evaluate((element,{id,anchor,points})=>{
+    const marker=element.querySelector(`[data-river-site="${CSS.escape(id)}"]`);
+    const box=marker?.getBoundingClientRect(),zoom=Number(element.dataset.mapZoom);
+    if(!box?.width||!box.height||zoom!==17||element.classList.contains('leaflet-zoom-anim'))return [];
+    const scale=256*2**zoom,mercator=(lat:number)=>Math.asinh(Math.tan(lat*Math.PI/180));
+    return points.map(([x,y]):[number,number]=>[
+     box.x+box.width/2+(x-anchor[0])*scale/360,
+     box.y+box.height/2+(mercator(anchor[1])-mercator(y))*scale/(2*Math.PI),
+    ]);
+   },{id:site.id,anchor:site.point,points});
+   return pixels.length;
+  },{message:'Počkám na vykreslený orientační bod Žofína v přiblížené mapě',timeout:10000}).toBe(points.length);
+  return pixels;
  };
- const start=await pixel([14.41345,50.07782]),middle=await pixel([14.41345,50.07735]),end=await pixel([14.41346,50.07655]);
  await controls.getByRole('button',{name:'Oddělit ostrov / pevninu'}).click();
+ const [start,middle,end]=await mapPixels([[14.41345,50.07782],[14.41345,50.07735],[14.41346,50.07655]]);
  await page.mouse.click(...start);await page.mouse.click(...middle);await page.mouse.dblclick(...end);
  await expect.poll(async()=>(await save()).separations?.[0]?.geometry.coordinates.length).toBe(3);
  const created=(await save()).separations![0];
@@ -136,7 +148,8 @@ test('editor řek rozšíří vodní plochu, vykreslí oddělení u Žofína a o
  await showLand();
  await expect(land).toContainText('24 oblastí',{timeout:30000});
  await expect(land.getByRole('alert')).toHaveCount(0);
- await page.mouse.click(...await pixel(site.point));
+ const [island]=await mapPixels([site.point]);
+ await page.mouse.click(...island);
  await expect(land.getByText('Použitá ruční oddělení')).toBeVisible();
  const areaId=await land.getByLabel('Vybrat pevninskou oblast').inputValue();
  await land.getByLabel('Název pevninské oblasti').fill('Žofín');
