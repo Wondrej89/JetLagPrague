@@ -4,7 +4,11 @@ Editor používá skutečnou plánovanou obsluhu a geometrii PID. Mapy.com dodá
 
 ## Aktualizace na GitHub Pages
 
-GitHub Actions na výchozí větvi `main` plánuje aktualizaci každý den ve 3:00 v časové zóně `Europe/Prague` se započtením letního času. Provozní den určuje pražské datum v okamžiku spuštění. Průběh úloh `update` a `pages` je vidět v detailu běhu. [Denní workflow](https://github.com/Wondrej89/JetLagPrague/actions/workflows/pid-data.yml)
+GitHub Actions na výchozí větvi `main` plánuje aktualizaci každý den ve 3:17 v časové zóně `Europe/Prague`. Samostatný termín záložní kontroly je 04:47 UTC, tedy 5:47 v zimě a 6:47 v létě. Provozní den určuje pražské datum při zahájení úlohy. [Denní workflow](https://github.com/Wondrej89/JetLagPrague/actions/workflows/pid-data.yml)
+
+Automatické běhy čtou veřejný index PID, ověřují stažitelný snapshot a porovnávají datum, ID a checksum se schváleným vydáním hry. Pokud obě publikace souhlasí, běh skončí po kontrole bez nového nasazení. Při chybějící nebo neúplné publikaci používá záložní běh společný zámek `pid-data-update` a vyhradí jediný opravný pokus tagem `pid-repair/YYYY-MM-DD`. Tag zůstává i po selhání. Ruční oprava je dostupná přes GitHub Actions účtům s oprávněním spouštět workflow.
+
+Selhání `update` nebo navazujícího `pages` zapíše diagnostiku do souhrnu běhu a vytvoří za daný den GitHub issue přidělené vlastníkovi repozitáře. Upozornění používá vestavěný `GITHUB_TOKEN` s oprávněním `issues: write` v úloze `notify`. Pro doručení je potřeba zapnutá funkce Issues a povolené notifikace vlastníka. Oba termíny závisí na plánovači GitHubu, který je může zpozdit. Skutečné doručení události potvrdí až běh označený **Scheduled** v historii.
 
 **Ruční spuštění**
 

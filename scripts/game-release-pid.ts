@@ -31,11 +31,11 @@ async function readCurrent(directory: string) {
   return { index, release };
 }
 
-function checkAlignment(pid: PidSnapshot, release: GameDataRelease) {
+export function checkPidReleaseAlignment(pid: PidSnapshot, release: GameDataRelease, source = 'větev pid-data') {
   const game = release.data.pidSnapshot;
   if (pid.serviceDate !== game.serviceDate || pid.checksum !== game.checksum ||
       pid.id !== game.id || pid.adapterVersion !== game.adapterVersion) {
-    throw new Error(`Nesoulad PID: větev pid-data má ${pid.serviceDate} (${pid.checksum.slice(0, 12)}), herní katalog má ${game.serviceDate} (${game.checksum.slice(0, 12)}). Spusťte „Update PID and game catalog“.`);
+    throw new Error(`Nesoulad PID: ${source} má ${pid.serviceDate} (${pid.checksum.slice(0, 12)}), herní katalog má ${game.serviceDate} (${game.checksum.slice(0, 12)}). Spusťte „Update PID and game catalog“.`);
   }
   if (pid.quality?.status !== 'verified' || pid.quality.unmappedActiveIds.length) {
     throw new Error('Centrální PID nemá ověřenou kvalitu nebo obsahuje nepřiřazená aktivní stanoviště.');
@@ -46,7 +46,7 @@ function checkAlignment(pid: PidSnapshot, release: GameDataRelease) {
 
 export async function checkGameReleasePid(directories: Directories) {
   const { release } = await readCurrent(directories.releases);
-  checkAlignment(await readPublication(directories.pid), release);
+  checkPidReleaseAlignment(await readPublication(directories.pid), release);
   return release;
 }
 
@@ -88,7 +88,7 @@ export async function refreshGameReleasePid(directories: Directories, now = new 
     const compiled = compile(snapshot, previous);
     report.review = reviewStops(compiled, snapshot, previous);
     if (previous.kind === 'approved' && previous.data.pidSnapshot.checksum === snapshot.checksum) {
-      checkAlignment(snapshot, previous);
+      checkPidReleaseAlignment(snapshot, previous);
       report.releaseId = previous.releaseId;
       report.approval = previous.kind;
       report.publishedStops = previous.data.pidSnapshot.stops.length;
@@ -112,7 +112,7 @@ export async function refreshGameReleasePid(directories: Directories, now = new 
       pidSnapshot: { ...snapshotReference(snapshot), quality: 'verified', stops },
       sourceVersions: [...previousSources, ...releasePidSources(snapshot)],
     }, { publishedAt: now.toISOString(), kind: 'approved', schemaVersion: previous.schemaVersion });
-    checkAlignment(snapshot, release);
+    checkPidReleaseAlignment(snapshot, release);
     for (const key of ['gameArea', 'administrativeAreas', 'pois', 'rulesConfig', 'river', 'land', 'riverArea', 'landAreas'] as const) {
       if (release.checksums[key] !== previous.checksums[key]) throw new Error(`Aktualizace změnila geografii nebo pravidla: ${key}.`);
     }

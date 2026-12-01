@@ -35,7 +35,7 @@ npm run release:check
 npm run test:multiplayer
 ```
 
-Denní běh je naplánovaný na 3:00 v `Europe/Prague`. Ruční spuštění je dostupné ve stejném workflow. [Běhy workflow PID](https://github.com/Wondrej89/JetLagPrague/actions/workflows/pid-data.yml)
+Denní běh je naplánovaný na 3:17 v `Europe/Prague`. Záložní kontrola běží v 04:47 UTC a chybějící veřejnou publikaci se pokusí opravit jednou za pražský den. Ruční spuštění je dostupné ve stejném workflow. [Běhy workflow PID](https://github.com/Wondrej89/JetLagPrague/actions/workflows/pid-data.yml)
 
 Historický počáteční release z 18. 10. 2026 má **0 schválených parků, 3 letiště, 169 administrativních území a 1 465 referenčních zastávek v herní oblasti** ze snapshotu PID 2026-10-16. Jde o `kind: reference`, ne schválení dat pro dnešní hru. Schválení parků uložená pouze ve vašem prohlížeči nejsou přístupná automatickému buildu. Vaše rozhodnutí převezme první skutečná publikace z editoru. Licence/datum dodaných administrativních podkladů zůstávají výslovně nedoložené; toto vydání jejich stav nezastírá.
 
