@@ -4,9 +4,9 @@ Editor používá skutečnou plánovanou obsluhu a geometrii PID. Mapy.com dodá
 
 ## Aktualizace na GitHub Pages
 
-GitHub Actions na výchozí větvi `main` plánuje aktualizaci každý den ve 3:17 v časové zóně `Europe/Prague`. Samostatný termín záložní kontroly je 04:47 UTC, tedy 5:47 v zimě a 6:47 v létě. Provozní den určuje pražské datum při zahájení úlohy. [Denní workflow](https://github.com/Wondrej89/JetLagPrague/actions/workflows/pid-data.yml)
+GitHub Actions na výchozí větvi `main` plánuje hlavní aktualizaci každý den na 03:30 UTC a záložní na 04:47 UTC. V Praze to odpovídá 04:30 a 05:47 v zimě, 05:30 a 06:47 v létě. Provozní den určuje pražské datum při zahájení úlohy. [Denní workflow](https://github.com/Wondrej89/JetLagPrague/actions/workflows/pid-data.yml)
 
-Automatické běhy čtou veřejný index PID, ověřují stažitelný snapshot a porovnávají datum, ID a checksum se schváleným vydáním hry. Pokud obě publikace souhlasí, běh skončí po kontrole bez nového nasazení. Při chybějící nebo neúplné publikaci používá záložní běh společný zámek `pid-data-update` a vyhradí jediný opravný pokus tagem `pid-repair/YYYY-MM-DD`. Tag zůstává i po selhání. Ruční oprava je dostupná přes GitHub Actions účtům s oprávněním spouštět workflow.
+Běhy čtou veřejný index PID, ověřují stažitelný snapshot a porovnávají datum, ID a checksum se schváleným vydáním hry. Pokud obě publikace souhlasí, běh skončí po kontrole bez stažení GTFS a nového nasazení. Po selhání může další běh aktualizaci zopakovat. Souběh řídí zámek `pid-data-update`, o potřebě opravy rozhoduje stav veřejné publikace. Dřívější tagy `pid-repair/YYYY-MM-DD` slouží jen jako historie. Účty s oprávněním spouštět workflow mohou použít **Run workflow** a parametrem `force` vynutit nové zpracování.
 
 Selhání `update` nebo navazujícího `pages` zapíše diagnostiku do souhrnu běhu a vytvoří za daný den GitHub issue přidělené vlastníkovi repozitáře. Upozornění používá vestavěný `GITHUB_TOKEN` s oprávněním `issues: write` v úloze `notify`. Pro doručení je potřeba zapnutá funkce Issues a povolené notifikace vlastníka. Oba termíny závisí na plánovači GitHubu, který je může zpozdit. Skutečné doručení události potvrdí až běh označený **Scheduled** v historii.
 

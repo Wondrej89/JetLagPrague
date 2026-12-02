@@ -6,7 +6,7 @@ Veřejná hra má vlastní Cloudflare Worker v `apps/multiplayer`. Každý čty�
 
 Nové veřejné partie používají pravidla Medium. Zakladatel povolí GPS a po úspěšné kontrole sdílí čtyřpísmenný kód. Server požaduje měření z posledních 30 sekund s přesností do 100 m a kontroluje, že kruh deklarované přesnosti zůstává bezpečně uvnitř herní oblasti. Polohu hlásí prohlížeč. Druhý tým může vstoupit odkudkoliv a herní GPS se uplatní při hraní.
 
-GitHub Actions plánuje aktualizaci PID každý den na 3:17 v `Europe/Prague`. Při založení Worker ověří, že veřejný katalog obsahuje schválená data PID pro aktuální pražský den. Pokud dnešní data chybí, může hráč zkusit založení po zveřejnění. Rozehrané hry používají své uložené `releaseId`. [Denní aktualizace PID](PID_DATA.md#aktualizace-na-github-pages)
+GitHub Actions plánuje aktualizaci PID každý den na 03:30 UTC a záložní kontrolu na 04:47 UTC. Při založení Worker ověří, že veřejný katalog obsahuje schválená data PID pro aktuální pražský den. Pokud dnešní data chybí, může hráč zkusit založení po zveřejnění. Rozehrané hry používají své uložené `releaseId`. [Denní aktualizace PID](PID_DATA.md#aktualizace-na-github-pages)
 
 Každý tým dostane vlastní relační token a samostatný obnovovací kód. Prohlížeč uloží token místně. Obnovovací kód se zobrazí při vydání a hráč si ho může uložit odděleně. Jeho použití přidělí nový token a nový obnovovací kód, ukončí předchozí spojení a převáže tým na nový telefon. Sdílený odkaz obsahuje pouze kód místnosti. Po připojení se každý telefon řídí autorizovaným snímkem stavu a po výpadku se obnoví poslední uložený snímek včetně historie.
 

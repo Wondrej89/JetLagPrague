@@ -1,10 +1,14 @@
 name: Update PID and game catalog
-run-name: ${{ github.event.schedule == '30 3 * * *' && 'PID – denní automatická aktualizace' || 'Update PID and game catalog' }}
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch' && 'PID – ruční spuštění'
+    || github.event.schedule == '47 4 * * *' && 'PID – záložní automatická aktualizace'
+    || 'PID – hlavní automatická aktualizace' }}
 
 on:
   schedule:
-    # 03:30 UTC = 04:30 SEČ (v létě SELČ 05:30)
+    # GitHub interprets both independent schedules in UTC.
     - cron: '30 3 * * *'
+    - cron: '47 4 * * *'
   workflow_dispatch:
     inputs:
       service_date:
@@ -51,32 +55,28 @@ jobs:
       - run: npm ci
         working-directory: app
 
-      - name: Check the published PID before an automatic update
+      - name: Check the published PID
         id: plan
         working-directory: app
         env:
-          SCHEDULED: ${{ github.event_name == 'schedule' }}
-          FALLBACK: ${{ github.event_name == 'schedule' && github.event.schedule == '30 3 * * *' }}
+          FALLBACK: ${{ github.event_name == 'schedule' && github.event.schedule == '47 4 * * *' }}
+          FORCE: ${{ inputs.force == true }}
+          REQUESTED_DAY: ${{ inputs.service_date }}
         run: |
           day=$(TZ=Europe/Prague date +%F)
           echo "service_date=$day" >> "$GITHUB_OUTPUT"
-          if [ "$SCHEDULED" = true ] && npx tsx scripts/check-public-pid.ts "$day"; then
+          if [ -n "$REQUESTED_DAY" ] && [ "$REQUESTED_DAY" != "$day" ]; then
+            echo "::error title=Neplatný provozní den::Ostrá publikace vyžaduje aktuální pražský den $day."
+            exit 1
+          fi
+          if [ "$FORCE" != true ] && npx tsx scripts/check-public-pid.ts "$day"; then
             echo "PID $day je veřejně ověřený. Aktualizace není potřeba." >> "$GITHUB_STEP_SUMMARY"
             echo 'refresh=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$FALLBACK" = true ]; then
-            # Concurrency serializes all PID runs. The tag also survives reruns and failures.
-            claim="refs/tags/pid-repair/$day"
-            if git ls-remote --exit-code --refs origin "$claim" >/dev/null; then
-              echo "::error title=PID stále chybí::Automatická oprava pro $day již byla vyhrazena. Prověřte předchozí běh."
-              exit 1
-            else
-              lookup_status=$?
-              if [ "$lookup_status" -ne 2 ]; then exit "$lookup_status"; fi
-            fi
-            git push --force-with-lease="$claim:" origin "HEAD:$claim"
-            echo "Veřejný PID pro $day chybí nebo neprošel ověřením. Spouštím jediný automatický opravný běh." >> "$GITHUB_STEP_SUMMARY"
+            # The workflow lock serializes repairs. A failed attempt can be retried.
+            echo "Veřejný PID pro $day chybí nebo neprošel ověřením. Spouštím záložní aktualizaci." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo 'refresh=true' >> "$GITHUB_OUTPUT"
 
@@ -123,7 +123,7 @@ jobs:
         working-directory: app
         run: npm run pid:gtfs -- --output "$GITHUB_WORKSPACE/publication/pid"
         env:
-          PID_SERVICE_DATE: ${{ inputs.service_date || steps.plan.outputs.service_date }}
+          PID_SERVICE_DATE: ${{ steps.plan.outputs.service_date }}
           PID_FORCE_REFRESH: ${{ inputs.force }}
           NODE_OPTIONS: --max-old-space-size=4096
 
@@ -153,29 +153,15 @@ jobs:
           git -C publication add -- pid
           git -C app add -- data/releases
 
-          pub_changed=false
-          app_changed=false
-
-          if ! git -C publication diff --cached --quiet; then
-            pub_changed=true
-          fi
-          if ! git -C app diff --cached --quiet; then
-            app_changed=true
-          fi
-
-          if [ "$pub_changed" = true ] || [ "$app_changed" = true ]; then
+          if ! git -C publication diff --cached --quiet || ! git -C app diff --cached --quiet; then
             for tree in app publication; do
               git -C "$tree" config user.name 'github-actions[bot]'
               git -C "$tree" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             done
 
-            if [ "$pub_changed" = true ]; then
-              git -C publication commit -m 'Synchronize verified PID snapshot'
-            fi
-            if [ "$app_changed" = true ]; then
-              git -C app commit -m 'Synchronize game release with verified PID'
-            fi
-
+            # Send two updates so a concurrent change on either branch rejects the whole push.
+            git -C publication commit --allow-empty -m 'Synchronize verified PID snapshot'
+            git -C app commit --allow-empty -m 'Synchronize game release with verified PID'
             git -C app fetch --no-tags --update-shallow "$GITHUB_WORKSPACE/publication" HEAD:refs/jetlag/pid-candidate
             git -C app push --atomic origin HEAD:refs/heads/main refs/jetlag/pid-candidate:refs/heads/pid-data
           fi
