@@ -1,11 +1,10 @@
 name: Update PID and game catalog
-run-name: ${{ github.event.schedule == '47 4 * * *' && 'PID – kontrola veřejné publikace' || 'Update PID and game catalog' }}
+run-name: ${{ github.event.schedule == '30 3 * * *' && 'PID – denní automatická aktualizace' || 'Update PID and game catalog' }}
+
 on:
   schedule:
-    - cron: '17 3 * * *'
-      timezone: Europe/Prague
-    # Separate UTC slot also covers delays or a missed timezone-aware event.
-    - cron: '47 4 * * *'
+    # 03:30 UTC = 04:30 SEČ (v létě SELČ 05:30)
+    - cron: '30 3 * * *'
   workflow_dispatch:
     inputs:
       service_date:
@@ -17,11 +16,14 @@ on:
         required: false
         default: false
         type: boolean
+
 permissions:
   contents: read
+
 concurrency:
   group: pid-data-update
   cancel-in-progress: false
+
 jobs:
   update:
     if: github.ref == 'refs/heads/main'
@@ -39,19 +41,22 @@ jobs:
         with:
           ref: main
           path: app
+
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: app/package-lock.json
+
       - run: npm ci
         working-directory: app
+
       - name: Check the published PID before an automatic update
         id: plan
         working-directory: app
         env:
           SCHEDULED: ${{ github.event_name == 'schedule' }}
-          FALLBACK: ${{ github.event_name == 'schedule' && github.event.schedule == '47 4 * * *' }}
+          FALLBACK: ${{ github.event_name == 'schedule' && github.event.schedule == '30 3 * * *' }}
         run: |
           day=$(TZ=Europe/Prague date +%F)
           echo "service_date=$day" >> "$GITHUB_OUTPUT"
@@ -74,12 +79,15 @@ jobs:
             echo "Veřejný PID pro $day chybí nebo neprošel ověřením. Spouštím jediný automatický opravný běh." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo 'refresh=true' >> "$GITHUB_OUTPUT"
+
       - run: npm run typecheck
         if: steps.plan.outputs.refresh == 'true'
         working-directory: app
+
       - run: npx vitest run packages/geo-core/src/pid-gtfs.test.ts scripts/gtfs-publication.test.ts scripts/pid-data-workflow.test.ts scripts/check-public-pid.test.ts
         if: steps.plan.outputs.refresh == 'true'
         working-directory: app
+
       - name: Locate data branch
         id: data-branch
         if: steps.plan.outputs.refresh == 'true'
@@ -93,12 +101,14 @@ jobs:
             if [ "$pid_ref_status" -ne 2 ]; then exit "$pid_ref_status"; fi
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
+
       - name: Check out data publication
         if: steps.plan.outputs.refresh == 'true'
         uses: actions/checkout@v4
         with:
           ref: ${{ steps.data-branch.outputs.exists == 'true' && 'pid-data' || 'main' }}
           path: publication
+
       - name: Initialize isolated data branch
         if: steps.plan.outputs.refresh == 'true' && steps.data-branch.outputs.exists != 'true'
         shell: bash
@@ -107,6 +117,7 @@ jobs:
           git -C publication rm -rf .
           mkdir -p publication/pid
           cp -a app/apps/editor/public/pid/. publication/pid/
+
       - name: Build or reuse verified GTFS snapshot
         if: steps.plan.outputs.refresh == 'true'
         working-directory: app
@@ -115,6 +126,7 @@ jobs:
           PID_SERVICE_DATE: ${{ inputs.service_date || steps.plan.outputs.service_date }}
           PID_FORCE_REFRESH: ${{ inputs.force }}
           NODE_OPTIONS: --max-old-space-size=4096
+
       - name: Build, validate and check the replacement game release
         if: steps.plan.outputs.refresh == 'true'
         working-directory: app
@@ -122,6 +134,7 @@ jobs:
           npm run release:pid:refresh -- "$GITHUB_WORKSPACE/publication/pid"
           npm run release:pid:check -- "$GITHUB_WORKSPACE/publication/pid"
           npm run release:check
+
       - name: Preserve publication diagnostics
         if: always() && steps.plan.outputs.refresh == 'true'
         uses: actions/upload-artifact@v4
@@ -131,6 +144,7 @@ jobs:
             app/data/reports/pid-gtfs-refresh.json
             app/data/reports/game-release-pid.json
           if-no-files-found: ignore
+
       - name: Publish PID and game catalog in one atomic push
         id: publication
         if: steps.plan.outputs.refresh == 'true'
@@ -138,22 +152,41 @@ jobs:
         run: |
           git -C publication add -- pid
           git -C app add -- data/releases
-          if ! git -C publication diff --cached --quiet || ! git -C app diff --cached --quiet; then
+
+          pub_changed=false
+          app_changed=false
+
+          if ! git -C publication diff --cached --quiet; then
+            pub_changed=true
+          fi
+          if ! git -C app diff --cached --quiet; then
+            app_changed=true
+          fi
+
+          if [ "$pub_changed" = true ] || [ "$app_changed" = true ]; then
             for tree in app publication; do
               git -C "$tree" config user.name 'github-actions[bot]'
               git -C "$tree" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             done
-            # Advance both refs so both expected old tips participate in the atomic update.
-            git -C publication commit --allow-empty -m 'Synchronize verified PID snapshot'
-            git -C app commit --allow-empty -m 'Synchronize game release with verified PID'
+
+            if [ "$pub_changed" = true ]; then
+              git -C publication commit -m 'Synchronize verified PID snapshot'
+            fi
+            if [ "$app_changed" = true ]; then
+              git -C app commit -m 'Synchronize game release with verified PID'
+            fi
+
             git -C app fetch --no-tags --update-shallow "$GITHUB_WORKSPACE/publication" HEAD:refs/jetlag/pid-candidate
             git -C app push --atomic origin HEAD:refs/heads/main refs/jetlag/pid-candidate:refs/heads/pid-data
           fi
+
           echo "app_ref=$(git -C app rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "pid_ref=$(git -C publication rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Report failed PID update
         if: failure()
         run: echo "::error title=Aktualizace PID selhala::Podrobnosti najdete v logu neúspěšného kroku a v dostupném artefaktu pid-gtfs-diagnostics."
+
   pages:
     needs: update
     if: needs.update.outputs.refresh == 'true'
@@ -167,6 +200,7 @@ jobs:
       pid_ref: ${{ needs.update.outputs.pid_ref }}
     secrets:
       VITE_MAPY_API_KEY: ${{ secrets.VITE_MAPY_API_KEY }}
+
   notify:
     needs: [update, pages]
     if: always() && (needs.update.result == 'failure' || needs.pages.result == 'failure')
