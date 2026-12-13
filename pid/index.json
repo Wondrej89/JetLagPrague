@@ -1,17 +1,17 @@
 {
   "format": "jetlag-praha-pid-catalog",
   "schemaVersion": 2,
-  "file": "snapshot-bad8659fdbc9667613f447df61ab5709b376fd9c0142f0fd2580cc8567b3f2d6.json.gz",
-  "checksum": "bad8659fdbc9667613f447df61ab5709b376fd9c0142f0fd2580cc8567b3f2d6",
-  "serviceDate": "2026-12-12",
-  "downloadedAt": "2026-12-12T18:41:18.550Z",
+  "file": "snapshot-1a9d95aa4d5f2ceb12097e123dc916e78e878c166415010f1690f82cb9edf19d.json.gz",
+  "checksum": "1a9d95aa4d5f2ceb12097e123dc916e78e878c166415010f1690f82cb9edf19d",
+  "serviceDate": "2026-12-13",
+  "downloadedAt": "2026-12-13T18:08:56.223Z",
   "quality": {
     "status": "verified",
     "issues": [
-      "685 skupin má místní nejednoznačnost; tyto uzly vyžadují revizi, ostatní zůstávají ověřené."
+      "686 skupin má místní nejednoznačnost; tyto uzly vyžadují revizi, ostatní zůstávají ověřené."
     ],
     "unmappedActiveIds": [],
-    "groupsGeneratedAt": "2026-12-12T04:10:52",
+    "groupsGeneratedAt": "2026-12-13T04:10:07",
     "reviewGroupIds": [
       "gtfs-stop:U100V1",
       "gtfs-stop:U100V2",
@@ -603,6 +603,7 @@
       "gtfs-stop:U680V2",
       "gtfs-stop:U680V3",
       "gtfs-stop:U680V4",
+      "gtfs-stop:U7272Z2",
       "gtfs-stop:U801V1",
       "gtfs-stop:U801V2",
       "gtfs-stop:U818V1",
@@ -702,9 +703,19 @@
   },
   "versions": [
     {
+      "file": "snapshot-1a9d95aa4d5f2ceb12097e123dc916e78e878c166415010f1690f82cb9edf19d.json.gz",
+      "id": "pid:2026-12-13:1a9d95aa4d5f2ceb12097e123dc916e78e878c166415010f1690f82cb9edf19d",
+      "checksum": "1a9d95aa4d5f2ceb12097e123dc916e78e878c166415010f1690f82cb9edf19d",
+      "serviceDate": "2026-12-13",
+      "adapterVersion": "pid-gtfs-v1",
+      "preparedAt": "2026-12-13T18:09:25.967Z",
+      "downloadedAt": "2026-12-13T18:08:56.223Z",
+      "quality": "verified"
+    },
+    {
       "file": "snapshot-bad8659fdbc9667613f447df61ab5709b376fd9c0142f0fd2580cc8567b3f2d6.json.gz",
-      "id": "pid:2026-12-12:bad8659fdbc9667613f447df61ab5709b376fd9c0142f0fd2580cc8567b3f2d6",
       "checksum": "bad8659fdbc9667613f447df61ab5709b376fd9c0142f0fd2580cc8567b3f2d6",
+      "id": "pid:2026-12-12:bad8659fdbc9667613f447df61ab5709b376fd9c0142f0fd2580cc8567b3f2d6",
       "serviceDate": "2026-12-12",
       "adapterVersion": "pid-gtfs-v1",
       "preparedAt": "2026-12-12T18:41:52.596Z",
