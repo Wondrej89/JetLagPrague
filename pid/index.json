@@ -1,10 +1,10 @@
 {
   "format": "jetlag-praha-pid-catalog",
   "schemaVersion": 2,
-  "file": "snapshot-4e4b96f190202aab46cf8db25259b42306151bf47b85840c7e8426087d01f7ee.json.gz",
-  "checksum": "4e4b96f190202aab46cf8db25259b42306151bf47b85840c7e8426087d01f7ee",
-  "serviceDate": "2026-12-14",
-  "downloadedAt": "2026-12-14T19:48:07.773Z",
+  "file": "snapshot-c02daf28547b812ac97a9d82d3e719d999c446dd925c43a85ae2fb788da2bb41.json.gz",
+  "checksum": "c02daf28547b812ac97a9d82d3e719d999c446dd925c43a85ae2fb788da2bb41",
+  "serviceDate": "2026-12-16",
+  "downloadedAt": "2026-12-15T23:34:41.796Z",
   "quality": {
     "status": "verified",
     "issues": [
@@ -703,9 +703,19 @@
   },
   "versions": [
     {
+      "file": "snapshot-c02daf28547b812ac97a9d82d3e719d999c446dd925c43a85ae2fb788da2bb41.json.gz",
+      "id": "pid:2026-12-16:c02daf28547b812ac97a9d82d3e719d999c446dd925c43a85ae2fb788da2bb41",
+      "checksum": "c02daf28547b812ac97a9d82d3e719d999c446dd925c43a85ae2fb788da2bb41",
+      "serviceDate": "2026-12-16",
+      "adapterVersion": "pid-gtfs-v1",
+      "preparedAt": "2026-12-15T23:35:16.869Z",
+      "downloadedAt": "2026-12-15T23:34:41.796Z",
+      "quality": "verified"
+    },
+    {
       "file": "snapshot-4e4b96f190202aab46cf8db25259b42306151bf47b85840c7e8426087d01f7ee.json.gz",
-      "id": "pid:2026-12-14:4e4b96f190202aab46cf8db25259b42306151bf47b85840c7e8426087d01f7ee",
       "checksum": "4e4b96f190202aab46cf8db25259b42306151bf47b85840c7e8426087d01f7ee",
+      "id": "pid:2026-12-14:4e4b96f190202aab46cf8db25259b42306151bf47b85840c7e8426087d01f7ee",
       "serviceDate": "2026-12-14",
       "adapterVersion": "pid-gtfs-v1",
       "preparedAt": "2026-12-14T19:48:28.177Z",
