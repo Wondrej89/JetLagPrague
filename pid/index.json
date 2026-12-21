@@ -1,17 +1,17 @@
 {
   "format": "jetlag-praha-pid-catalog",
   "schemaVersion": 2,
-  "file": "snapshot-7bec0544e614e7314f2530c170dc914167b4c3c815130862b9fd7f3c430fd221.json.gz",
-  "checksum": "7bec0544e614e7314f2530c170dc914167b4c3c815130862b9fd7f3c430fd221",
-  "serviceDate": "2026-12-20",
-  "downloadedAt": "2026-12-20T09:38:09.439Z",
+  "file": "snapshot-5e35354e6a70cfa08444047cdf2d008793e0149777e8a4b3f90e47c4638be655.json.gz",
+  "checksum": "5e35354e6a70cfa08444047cdf2d008793e0149777e8a4b3f90e47c4638be655",
+  "serviceDate": "2026-12-21",
+  "downloadedAt": "2026-12-21T10:59:49.409Z",
   "quality": {
     "status": "verified",
     "issues": [
       "686 skupin má místní nejednoznačnost; tyto uzly vyžadují revizi, ostatní zůstávají ověřené."
     ],
     "unmappedActiveIds": [],
-    "groupsGeneratedAt": "2026-12-20T04:08:20",
+    "groupsGeneratedAt": "2026-12-21T04:08:10",
     "reviewGroupIds": [
       "gtfs-stop:U100V1",
       "gtfs-stop:U100V2",
@@ -703,9 +703,19 @@
   },
   "versions": [
     {
+      "file": "snapshot-5e35354e6a70cfa08444047cdf2d008793e0149777e8a4b3f90e47c4638be655.json.gz",
+      "id": "pid:2026-12-21:5e35354e6a70cfa08444047cdf2d008793e0149777e8a4b3f90e47c4638be655",
+      "checksum": "5e35354e6a70cfa08444047cdf2d008793e0149777e8a4b3f90e47c4638be655",
+      "serviceDate": "2026-12-21",
+      "adapterVersion": "pid-gtfs-v1",
+      "preparedAt": "2026-12-21T11:00:21.135Z",
+      "downloadedAt": "2026-12-21T10:59:49.409Z",
+      "quality": "verified"
+    },
+    {
       "file": "snapshot-7bec0544e614e7314f2530c170dc914167b4c3c815130862b9fd7f3c430fd221.json.gz",
-      "id": "pid:2026-12-20:7bec0544e614e7314f2530c170dc914167b4c3c815130862b9fd7f3c430fd221",
       "checksum": "7bec0544e614e7314f2530c170dc914167b4c3c815130862b9fd7f3c430fd221",
+      "id": "pid:2026-12-20:7bec0544e614e7314f2530c170dc914167b4c3c815130862b9fd7f3c430fd221",
       "serviceDate": "2026-12-20",
       "adapterVersion": "pid-gtfs-v1",
       "preparedAt": "2026-12-20T09:38:31.003Z",
