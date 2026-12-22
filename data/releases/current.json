@@ -2,10 +2,10 @@
   "format": "jetlag-prague-game-catalog",
   "schemaVersion": 1,
   "current": {
-    "releaseId": "release:65462bf83e1654edeea573ecbffa2e57eb589f3ee1e72403f5b85038609ff817",
-    "file": "release-65462bf83e1654edeea573ecbffa2e57eb589f3ee1e72403f5b85038609ff817.json",
-    "checksum": "2d44e6f09b87817ce8f6f73cb425b987ec4f67c0c42cdf2933d56854a9eb1649",
-    "publishedAt": "2026-12-21T11:00:45.158Z",
+    "releaseId": "release:67ecf6ecbff237c078d154a9ccf424f3b3cb8274a9a01e52a7a0548674e83fda",
+    "file": "release-67ecf6ecbff237c078d154a9ccf424f3b3cb8274a9a01e52a7a0548674e83fda.json",
+    "checksum": "9ba2070b24d9c8eab827bfe86c4b649bebb0319bba643c28634403c468fab38d",
+    "publishedAt": "2026-12-22T10:36:10.688Z",
     "kind": "approved"
   },
   "versions": [
@@ -224,6 +224,13 @@
       "file": "release-65462bf83e1654edeea573ecbffa2e57eb589f3ee1e72403f5b85038609ff817.json",
       "checksum": "2d44e6f09b87817ce8f6f73cb425b987ec4f67c0c42cdf2933d56854a9eb1649",
       "publishedAt": "2026-12-21T11:00:45.158Z",
+      "kind": "approved"
+    },
+    {
+      "releaseId": "release:67ecf6ecbff237c078d154a9ccf424f3b3cb8274a9a01e52a7a0548674e83fda",
+      "file": "release-67ecf6ecbff237c078d154a9ccf424f3b3cb8274a9a01e52a7a0548674e83fda.json",
+      "checksum": "9ba2070b24d9c8eab827bfe86c4b649bebb0319bba643c28634403c468fab38d",
+      "publishedAt": "2026-12-22T10:36:10.688Z",
       "kind": "approved"
     }
   ]
